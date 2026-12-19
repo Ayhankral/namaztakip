@@ -43,7 +43,7 @@ class KazaController extends ChangeNotifier {
     streakFreezes = await _db.loadStreakFreezes();
     history = await _db.loadHistory();
     hasPinConfigured = await _security.hasPin();
-    canUseBiometrics = await _security.canUseBiometrics();
+    canUseBiometrics = await _security.canCheckBiometrics();
 
     isLocked = settings.pinLockEnabled || settings.biometricEnabled;
     isDecoyActive = isLocked && settings.decoyModeEnabled;
@@ -214,7 +214,7 @@ class KazaController extends ChangeNotifier {
     settings = next;
     await _db.saveSettings(next);
     _recomputeSummary();
-    await _notifications.syncSchedules(next);
+    await _notifications.applySchedule(next);
     await _quickBridge.syncWidgetState(settings: next, summary: summary!);
     notifyListeners();
   }
@@ -228,7 +228,7 @@ class KazaController extends ChangeNotifier {
   }
 
   Future<void> setPin(String pin) async {
-    await _security.savePin(pin);
+    await _security.setPin(pin);
     hasPinConfigured = true;
     await updateSettings(settings.copyWith(pinLockEnabled: true));
   }
@@ -250,7 +250,7 @@ class KazaController extends ChangeNotifier {
   }
 
   Future<bool> unlockWithBiometrics() async {
-    final ok = await _security.authenticateBiometric();
+    final ok = await _security.authenticateWithBiometrics();
     if (ok) {
       isLocked = false;
       isDecoyActive = false;
@@ -295,7 +295,7 @@ class KazaController extends ChangeNotifier {
     await _db.restoreBackupJson(plain);
     settings = await _db.loadSettings();
     await _reloadData();
-    await _notifications.syncSchedules(settings);
+    await _notifications.applySchedule(settings);
   }
 
   Future<MergeResult> mergeBackupJson(String jsonString, {String? passphrase}) async {
