@@ -31,6 +31,8 @@ class SecurityService {
     await _secureStorage.write(key: _pinHashKey, value: _hashPin(pin, salt));
   }
 
+  Future<void> savePin(String pin) => setPin(pin);
+
   Future<void> clearPin() async {
     await _secureStorage.delete(key: _pinSaltKey);
     await _secureStorage.delete(key: _pinHashKey);
@@ -53,6 +55,8 @@ class SecurityService {
     }
   }
 
+  Future<bool> canUseBiometrics() => canCheckBiometrics();
+
   Future<bool> authenticateWithBiometrics() async {
     try {
       return await _localAuth.authenticate(
@@ -66,4 +70,6 @@ class SecurityService {
       return false;
     }
   }
+
+  Future<bool> authenticateBiometric() => authenticateWithBiometrics();
 }

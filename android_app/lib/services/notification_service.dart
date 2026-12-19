@@ -84,6 +84,8 @@ class NotificationService {
     }
   }
 
+  Future<void> syncSchedules(DebtSettings settings) => applySchedule(settings);
+
   tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {
     final now = tz.TZDateTime.now(tz.local);
     var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
