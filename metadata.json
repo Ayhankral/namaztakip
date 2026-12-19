@@ -1,0 +1,6 @@
+{
+  "name": "Kaza Namazı Takip Çizelgesi",
+  "description": "Dikey A4 boyutunda, 3 eşit sütunlu, yazdırılabilir ve boyanabilir Kaza Namazı Takip Çizelgesi oluşturucu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

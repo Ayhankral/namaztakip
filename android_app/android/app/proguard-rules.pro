@@ -1,0 +1,5 @@
+-keep class com.dexterous.** { *; }
+-dontwarn com.dexterous.**
+-keep class androidx.biometric.** { *; }
+-keep class io.flutter.plugins.localauth.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
