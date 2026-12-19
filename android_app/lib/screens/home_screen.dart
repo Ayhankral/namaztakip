@@ -415,11 +415,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: const Color(0xFFD97706).withValues(alpha: 0.45),
                       ),
                     ),
-                    child: Row(
+                    child: const Row(
                       children: [
-                        const Icon(Icons.backup_outlined, size: 17, color: Color(0xFFD97706)),
-                        const SizedBox(width: 8),
-                        const Expanded(
+                        Icon(Icons.backup_outlined, size: 17, color: Color(0xFFD97706)),
+                        SizedBox(width: 8),
+                        Expanded(
                           child: Text(
                             'Yedekleme hatırlatması: Ayarlar\'dan şifreli yedeğinizi almayı unutmayın.',
                             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),

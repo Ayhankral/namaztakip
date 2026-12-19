@@ -121,7 +121,7 @@ class PdfExportService {
                 pw.Container(
                   width: 140,
                   height: 1.2,
-                  color: PdfColor.fromInt(0xFFD6D3D1),
+                  color: const PdfColor.fromInt(0xFFD6D3D1),
                 ),
                 pw.SizedBox(height: 22),
                 pw.Text(

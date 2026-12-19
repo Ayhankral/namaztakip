@@ -74,10 +74,10 @@ class _HeatmapCalendarCardState extends State<HeatmapCalendarCard> {
                 ),
                 Text(
                   'Dondurma Hakkı: ${widget.remainingFreezes}',
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    color: const Color(0xFF0284C7),
+                    color: Color(0xFF0284C7),
                   ),
                 ),
               ],
@@ -127,10 +127,10 @@ class _HeatmapCalendarCardState extends State<HeatmapCalendarCard> {
               ),
             ),
             const SizedBox(height: 10),
-            Wrap(
+            const Wrap(
               spacing: 12,
               runSpacing: 6,
-              children: const [
+              children: [
                 _LegendDot(color: Color(0xFFD97706), label: 'Kandil / Bayram'),
                 _LegendDot(color: Color(0xFF059669), label: 'Ramazan'),
                 _LegendDot(color: Color(0xFF0284C7), label: 'Seri Dondurma'),
