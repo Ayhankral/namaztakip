@@ -1,91 +1,107 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../data/gift_quotes.dart';
 import '../models/kaza_models.dart';
 import '../services/calculation_service.dart';
 import '../state/kaza_controller.dart';
+import '../theme/app_theme.dart';
 import '../widgets/day_kaza_card.dart';
 
+enum _DayFilter { all, incomplete, completed, phase }
+
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.controller});
+
+  final KazaController controller;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final ScrollController _scrollController = ScrollController();
-  int _phaseFilter = 0; // 0: Tümü, 1: Kalanlar, 2: Tamamlananlar, 3: İlk 200
-  int _quoteOffset = 0;
+  static const List<String> _dailyQuotes = [
+    'Amellerin en sevimlisi, az da olsa devamlı olanıdır.',
+    'Bugün attığın küçük bir adım, yarının büyük huzurudur.',
+    'Sabır ve namazla yardım isteyin; şüphesiz Allah sabredenlerle beraberdir.',
+    'Her tamamlanan vakit, omuzundan inen bir yük ve kalbine dolan bir ferahlıktır.',
+    'Kendine karşı nazik ol; önemli olan bugün devam edebilmek.',
+    'Yavaş ilerlemekten korkma; durmaktan sakın. Her gün bir adım.',
+    'Bir damla bir damla göl olur; bir vakit bir vakit koca borç biter.',
+    'Niyetin halis, adımın sakin olsun; Allah kolaylık verir.',
+    'Bugünün gayreti, yarının duası ve huzurudur.',
+    'Her günü bir sayfa gibi düşün; bugün güzel bir iz bırak.',
+    'Zorlukla beraber muhakkak bir kolaylık vardır.',
+    'Bir vakti kılmak, bir dünyayı kazanmaktan daha hayırlıdır.',
+    'Düzen, motivasyonun bittiği yerde seni taşıyan güçtür.',
+    'Bugün bir kutu bile doldursan, dünden daha ileridesin.',
+    'Vefayla ve sabırla sürdürülen her amel bereketlenir.',
+    'Kalbini ferah tut; niyet edildiği an yol yarılanmıştır.',
+  ];
+
+  final ScrollController _scrollCtrl = ScrollController();
+  final TextEditingController _jumpCtrl = TextEditingController();
+  _DayFilter _filter = _DayFilter.all;
+  int _loadedCount = 120;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollCtrl.addListener(() {
+      if (!_scrollCtrl.hasClients) return;
+      if (_scrollCtrl.position.pixels >= _scrollCtrl.position.maxScrollExtent - 500) {
+        setState(() => _loadedCount += 90);
+      }
+    });
+  }
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _scrollCtrl.dispose();
+    _jumpCtrl.dispose();
     super.dispose();
   }
 
-  List<int> _filteredDays(KazaController controller, DebtSummary summary) {
-    final prayers = PrayerType.activePrayers(
-      includeVitir: controller.settings.includeVitir,
-    );
-    final total = summary.totalTrackingDays;
-
-    if (_phaseFilter == 0) {
-      return List<int>.generate(total, (i) => i + 1);
-    }
-    if (_phaseFilter == 3) {
-      final cap = controller.settings.phaseGoalDays.clamp(1, total);
-      return List<int>.generate(cap, (i) => i + 1);
-    }
-
-    final result = <int>[];
-    for (int d = 1; d <= total; d += 1) {
-      final slots = CalculationService.slotsRequiredForDay(
-        dayNumber: d,
-        settings: controller.settings,
-        fullTrackingDays: summary.fullTrackingDays,
-        remainderDebtDays: summary.remainderDebtDays,
-      );
-      int filled = 0;
-      for (final p in prayers) {
-        for (int s = 0; s < slots; s += 1) {
-          if (controller.marks.containsKey(PrayerMark.composeKey(d, p, s))) {
-            filled += 1;
-          }
-        }
-      }
-      final isComplete = filled >= slots * prayers.length;
-      if (_phaseFilter == 1 && !isComplete) result.add(d);
-      if (_phaseFilter == 2 && isComplete) result.add(d);
-    }
-    return result;
+  String _todayQuote() {
+    final now = DateTime.now();
+    final dayOfYear = now.difference(DateTime(now.year, 1, 1)).inDays;
+    return _dailyQuotes[dayOfYear % _dailyQuotes.length];
   }
 
-  Future<void> _showJumpDialog(BuildContext context, int maxDay) async {
-    final textController = TextEditingController();
-    final target = await showDialog<int>(
+  List<int> _buildFilteredDays(DebtSummary summary, DebtSettings settings) {
+    final total = summary.totalTrackingDays;
+    final list = <int>[];
+    for (int d = 1; d <= total; d += 1) {
+      if (_filter == _DayFilter.phase && d > settings.phaseGoalDays) continue;
+      if (_filter == _DayFilter.incomplete && widget.controller.isDayComplete(d)) continue;
+      if (_filter == _DayFilter.completed && !widget.controller.isDayComplete(d)) continue;
+      list.add(d);
+    }
+    return list;
+  }
+
+  Future<void> _openJumpDialog(DebtSummary summary) async {
+    _jumpCtrl.text = '${summary.nextIncompleteDay}';
+    final chosen = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Güne Atla'),
+        title: const Text('Güne Atla', style: TextStyle(fontWeight: FontWeight.w800)),
         content: TextField(
-          controller: textController,
+          controller: _jumpCtrl,
           keyboardType: TextInputType.number,
           autofocus: true,
           decoration: InputDecoration(
-            labelText: 'Gün numarası (1–$maxDay)',
+            labelText: 'Gün numarası (1 - ${summary.totalTrackingDays})',
             border: const OutlineInputBorder(),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Vazgeç'),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('İptal'),
           ),
           FilledButton(
             onPressed: () {
-              final parsed = int.tryParse(textController.text.trim());
-              if (parsed != null && parsed >= 1 && parsed <= maxDay) {
-                Navigator.pop(ctx, parsed);
+              final val = int.tryParse(_jumpCtrl.text.trim());
+              if (val != null && val >= 1 && val <= summary.totalTrackingDays) {
+                Navigator.of(ctx).pop(val);
               }
             },
             child: const Text('Git'),
@@ -94,105 +110,210 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    if (target != null && mounted) {
-      setState(() => _phaseFilter = 0);
-      final estimatedOffset = ((target - 1) * 195).toDouble();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollController.hasClients) {
-          _scrollController.animateTo(
-            estimatedOffset.clamp(0, _scrollController.position.maxScrollExtent),
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    }
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _filter = _DayFilter.all;
+      if (chosen > _loadedCount) {
+        _loadedCount = chosen + 60;
+      }
+    });
+    _openDayActionsSheet(chosen);
   }
 
-  Future<void> _showNoteSheet(
-    BuildContext context,
-    KazaController controller,
-    int dayNumber,
-  ) async {
-    final existing = controller.notes[dayNumber]?.note ?? '';
-    final textController = TextEditingController(text: existing);
-
+  Future<void> _openTemplateSheet() async {
+    final settings = widget.controller.settings;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Gün $dayNumber Notu',
-              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: textController,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: 'Örn: Akşam sonrası huzurla kılındı',
-                border: OutlineInputBorder(),
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Hazır Plan Şablonları',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () async {
-                await controller.saveNote(dayNumber, textController.text);
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Kaydet'),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Text(
+                settings.debtLocked
+                    ? 'Borç kilidi açık. Değiştirmek için Ayarlar\'dan kilidi kaldırın.'
+                    : 'Mevcut işaretli vakitleriniz korunur; yalnızca toplam gün hedefi güncellenir.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...KazaTemplate.values.map((tpl) {
+                final isSelected = settings.totalDebtDays == tpl.debtDays &&
+                    settings.dailyTarget == tpl.dailyTarget &&
+                    settings.debtLocked == tpl.locksDebt;
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: ListTile(
+                    leading: Icon(
+                      isSelected ? Icons.check_circle : Icons.view_timeline_outlined,
+                      color: isSelected ? Theme.of(ctx).colorScheme.primary : null,
+                    ),
+                    title: Text(
+                      tpl.label,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                    subtitle: Text(tpl.description, style: const TextStyle(fontSize: 12)),
+                    enabled: !settings.debtLocked || tpl == KazaTemplate.customLocked,
+                    onTap: () async {
+                      await widget.controller.applyTemplate(tpl);
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+                  ),
+                );
+              }),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  void _showHistorySheet(BuildContext context, KazaController controller) {
-    showModalBottomSheet<void>(
+  Future<void> _openDayActionsSheet(int dayNumber) async {
+    final existingNote = widget.controller.notes[dayNumber]?.note ?? '';
+    final noteCtrl = TextEditingController(text: existingNote);
+    final requiredSlots = CalculationService.slotsRequiredForDay(
+      dayNumber: dayNumber,
+      settings: widget.controller.settings,
+    );
+
+    await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            4,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Gün $dayNumber İşlemleri',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: () async {
+                    await widget.controller.completeDaySet(dayNumber);
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                  icon: const Icon(Icons.done_all),
+                  label: Text(
+                    requiredSlots == 3
+                        ? 'Gün $dayNumber · 3\'lü seti tamamla'
+                        : 'Gün $dayNumber · Tüm kutuları ($requiredSlots) tamamla',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await widget.controller.clearDay(dayNumber);
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                  icon: const Icon(Icons.restart_alt),
+                  label: const Text('Bu günü temizle (Geri alınabilir)'),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Günün Notu',
+                    hintText: 'Örn. Yatsı sonrası kılındı, dua notu…',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonal(
+                  onPressed: () async {
+                    await widget.controller.saveNote(dayNumber, noteCtrl.text);
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                  child: const Text('Notu Kaydet'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    noteCtrl.dispose();
+  }
+
+  Future<void> _openHistorySheet() async {
+    final entries = widget.controller.history;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'İşlem Geçmişi',
-                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'İşlem Geçmişi',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                  TextButton.icon(
+                    onPressed: entries.isEmpty
+                        ? null
+                        : () async {
+                            await widget.controller.undoLastAction();
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          },
+                    icon: const Icon(Icons.undo, size: 17),
+                    label: const Text('Son işlemi geri al'),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Expanded(
-                child: controller.history.isEmpty
+                child: entries.isEmpty
                     ? const Center(child: Text('Henüz kayıtlı işlem yok.'))
                     : ListView.separated(
-                        itemCount: controller.history.length,
+                        itemCount: entries.length,
                         separatorBuilder: (_, __) => const Divider(height: 1),
                         itemBuilder: (_, idx) {
-                          final entry = controller.history[idx];
-                          final dt = DateTime.fromMillisecondsSinceEpoch(
-                            entry.createdAtEpochMs,
-                          );
+                          final entry = entries[idx];
+                          final dt = DateTime.fromMillisecondsSinceEpoch(entry.createdAtEpochMs);
+                          final hh = dt.hour.toString().padLeft(2, '0');
+                          final mm = dt.minute.toString().padLeft(2, '0');
                           return ListTile(
                             dense: true,
-                            title: Text(entry.summary),
-                            subtitle: Text(
-                              '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}.${dt.year} '
-                              '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}',
+                            leading: Icon(
+                              entry.actionType == 'toggle_off' || entry.actionType == 'clear_day'
+                                  ? Icons.remove_circle_outline
+                                  : Icons.check_circle_outline,
+                              size: 20,
+                            ),
+                            title: Text(
+                              entry.summary,
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                            ),
+                            trailing: Text(
+                              '$hh:$mm',
+                              style: const TextStyle(fontSize: 11.5),
                             ),
                           );
                         },
@@ -205,233 +326,249 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showDedicationDialog(BuildContext context, DebtSettings settings) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          settings.ownerName.trim().isNotEmpty
-              ? '${settings.ownerName.trim()} İçin'
-              : 'Sana Özel Not',
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              settings.dedicationMessage.trim().isEmpty
-                  ? 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.'
-                  : settings.dedicationMessage.trim(),
-              style: const TextStyle(fontSize: 15, height: 1.5),
-            ),
-            if (settings.senderName.trim().isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                '— ${settings.senderName.trim()}',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: Theme.of(ctx).colorScheme.primary,
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Kapat'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<KazaController>();
-    final settings = controller.settings;
-    final summary = controller.summary;
-    final prayers = PrayerType.activePrayers(
-      includeVitir: settings.includeVitir,
-    );
-    final days = _filteredDays(controller, summary);
-    final quote = GiftQuotes.forDay(DateTime.now(), offset: _quoteOffset);
-    final theme = Theme.of(context);
-    final bool isDark = theme.brightness == Brightness.dark;
-
-    final String titleText = settings.ownerName.trim().isNotEmpty
-        ? '${settings.ownerName.trim()} · Kaza Takip'
-        : 'Kaza Namazı Takip';
+    final c = widget.controller;
+    final settings = c.settings;
+    final summary = c.summary!;
+    final prayers = PrayerType.activePrayers(includeVitir: settings.includeVitir);
+    final filteredDays = _buildFilteredDays(summary, settings);
+    final visibleDays = filteredDays.take(_loadedCount).toList();
+    final primary = Theme.of(context).colorScheme.primary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isThreeColCompact = settings.compactThreeColMobile;
+    final showGift = settings.showGiftBanner && !settings.lockDedication;
+    final hideDedication = settings.lockDedication && (settings.pinLockEnabled || settings.biometricEnabled);
+    final owner = settings.ownerName.trim().isEmpty ? 'Nazdar' : settings.ownerName.trim();
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          titleText,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              settings.customAppTitle,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            Text(
+              '${summary.totalDebtDays} gün borç · ${summary.totalTrackingDays} takip satırı',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Hediye notu',
-            onPressed: () => _showDedicationDialog(context, settings),
-            icon: Icon(Icons.favorite_outline, color: theme.colorScheme.primary),
+            tooltip: 'Hazır Şablonlar',
+            icon: const Icon(Icons.view_timeline_outlined),
+            onPressed: _openTemplateSheet,
           ),
           IconButton(
-            tooltip: settings.compactThreeColMobile ? '1 sütun görünüm' : '3 sütun görünüm',
-            onPressed: () => controller.updateSettings(
-              settings.copyWith(compactThreeColMobile: !settings.compactThreeColMobile),
-            ),
-            icon: Icon(
-              settings.compactThreeColMobile ? Icons.view_agenda_outlined : Icons.grid_view_outlined,
-            ),
+            tooltip: 'Güne Atla',
+            icon: const Icon(Icons.search),
+            onPressed: () => _openJumpDialog(summary),
           ),
           IconButton(
-            tooltip: 'Son işlemi geri al',
-            onPressed: controller.history.isEmpty
+            tooltip: 'Geçmiş',
+            icon: const Icon(Icons.history),
+            onPressed: _openHistorySheet,
+          ),
+          IconButton(
+            tooltip: 'Geri Al',
+            icon: const Icon(Icons.undo),
+            onPressed: c.history.isEmpty
                 ? null
                 : () async {
-                    final ok = await controller.undo();
+                    final ok = await c.undoLastAction();
                     if (ok && context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Son işlem geri alındı'),
+                          content: Text('Son işlem geri alındı.'),
                           duration: Duration(seconds: 2),
                         ),
                       );
                     }
                   },
-            icon: const Icon(Icons.undo),
-          ),
-          IconButton(
-            tooltip: 'Güne atla',
-            onPressed: () => _showJumpDialog(context, summary.totalTrackingDays),
-            icon: const Icon(Icons.search),
           ),
         ],
       ),
       body: Column(
         children: [
+          // Top compact summary + gift card + pen palette + filters
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (settings.showDailyQuote)
+                if (c.isBackupOverdue)
                   Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.surface,
-                      borderRadius: BorderRadius.circular(12),
+                      color: const Color(0xFFD97706).withValues(alpha: isDark ? 0.18 : 0.1),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: isDark
-                            ? const Color(0xFF3F3F46)
-                            : theme.colorScheme.primary.withValues(alpha: 0.2),
+                        color: const Color(0xFFD97706).withValues(alpha: 0.45),
                       ),
                     ),
                     child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '“${quote.text}”',
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.4,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                quote.source,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
+                        const Icon(Icons.backup_outlined, size: 17, color: Color(0xFFD97706)),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Yedekleme hatırlatması: Ayarlar\'dan şifreli yedeğinizi almayı unutmayın.',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'Başka bir söz',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => setState(() => _quoteOffset += 1),
-                          icon: const Icon(Icons.refresh, size: 17),
                         ),
                       ],
                     ),
                   ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF3F3F46) : const Color(0xFFE7D8D6),
+                if (showGift && !hideDedication)
+                  GestureDetector(
+                    onTap: c.openWelcomeCard,
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: primary.withValues(alpha: isDark ? 0.16 : 0.07),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: primary.withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.favorite_outline, size: 18, color: primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '$owner için hazırlandı',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: primary,
+                                  ),
+                                ),
+                                Text(
+                                  settings.dedicationMessage,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: primary.withValues(alpha: 0.7),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${summary.totalDebtDays} gün · ${summary.completedTrackingDays}/${summary.totalTrackingDays} takip günü',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            '%${summary.completionPercent.toStringAsFixed(1)}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: theme.colorScheme.primary,
-                            ),
-                          ),
-                        ],
+                if (settings.showDailyQuote)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8, left: 2, right: 2),
+                    child: Text(
+                      '“${_todayQuote()}”',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontStyle: FontStyle.italic,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72),
                       ),
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: LinearProgressIndicator(
-                          value: summary.completionPercent / 100,
-                          minHeight: 7,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Seri: ${summary.currentStreakDays} gün · Bugün: ${summary.todayPrayersCount} vakit',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: isDark ? Colors.white60 : const Color(0xFF78716C),
+                    ),
+                  ),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${summary.completedTrackingDays} / ${summary.totalTrackingDays} gün tamam',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                             ),
-                          ),
-                          GestureDetector(
-                            onTap: () => _showHistorySheet(context, controller),
-                            child: Text(
-                              'Geçmiş (${controller.history.length})',
+                            Text(
+                              '%${summary.completionPercent.toStringAsFixed(1)} · Seri ${summary.currentStreakDays}',
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                                color: primary,
                               ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: summary.completionPercent / 100.0,
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: AppTheme.penColors.map((pen) {
+                                    final selected = settings.activePenColorHex == pen.hex;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: GestureDetector(
+                                        onTap: () => c.setActivePenColor(pen.hex),
+                                        child: Container(
+                                          width: 22,
+                                          height: 22,
+                                          decoration: BoxDecoration(
+                                            color: Color(pen.hex),
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: selected
+                                                  ? Theme.of(context).colorScheme.onSurface
+                                                  : Colors.transparent,
+                                              width: 2.2,
+                                            ),
+                                          ),
+                                          child: selected
+                                              ? const Icon(Icons.check, size: 12, color: Colors.white)
+                                              : null,
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: isThreeColCompact ? 'Rahat görünüm' : '3 sütun A4 görünüm',
+                              icon: Icon(
+                                isThreeColCompact ? Icons.view_agenda_outlined : Icons.grid_view,
+                                size: 20,
+                              ),
+                              onPressed: () => c.updateSettings(
+                                settings.copyWith(compactThreeColMobile: !isThreeColCompact),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -439,122 +576,93 @@ class _HomeScreenState extends State<HomeScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ChoiceChip(
-                        label: Text('Tümü (${summary.totalTrackingDays})'),
-                        selected: _phaseFilter == 0,
-                        onSelected: (_) => setState(() => _phaseFilter = 0),
+                      _FilterButton(
+                        label: 'Tümü (${summary.totalTrackingDays})',
+                        selected: _filter == _DayFilter.all,
+                        onTap: () => setState(() => _filter = _DayFilter.all),
                       ),
                       const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('Kalanlar'),
-                        selected: _phaseFilter == 1,
-                        onSelected: (_) => setState(() => _phaseFilter = 1),
+                      _FilterButton(
+                        label: 'Eksik (${summary.remainingTrackingDays})',
+                        selected: _filter == _DayFilter.incomplete,
+                        onTap: () => setState(() => _filter = _DayFilter.incomplete),
                       ),
                       const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('Tamamlananlar'),
-                        selected: _phaseFilter == 2,
-                        onSelected: (_) => setState(() => _phaseFilter = 2),
+                      _FilterButton(
+                        label: 'Tamam (${summary.completedTrackingDays})',
+                        selected: _filter == _DayFilter.completed,
+                        onTap: () => setState(() => _filter = _DayFilter.completed),
                       ),
                       const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: Text('İlk ${settings.phaseGoalDays}'),
-                        selected: _phaseFilter == 3,
-                        onSelected: (_) => setState(() => _phaseFilter = 3),
+                      _FilterButton(
+                        label: 'İlk ${settings.phaseGoalDays} Gün',
+                        selected: _filter == _DayFilter.phase,
+                        onTap: () => setState(() => _filter = _DayFilter.phase),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: () async {
-                    final targetDay = controller.nextIncompleteDay();
-                    await controller.completeDay(targetDay);
-                    if (context.mounted) {
-                      final doneCount = controller.summary.completedTrackingDays;
-                      final milestoneHit = const {50, 100, 200, 300, 500}.contains(doneCount) ||
-                          doneCount == controller.summary.totalTrackingDays;
-                      final msg = milestoneHit
-                          ? 'Tebrikler! $doneCount günlük hedefe ulaşıldı. Allah kabul etsin.'
-                          : 'Gün $targetDay tamamlandı. Allah kabul etsin.';
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(msg),
-                          duration: const Duration(seconds: 3),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.done_all, size: 18),
-                  label: Text(
-                    "Gün ${controller.nextIncompleteDay()} (${settings.dailyTarget}'lü Seti) Tamamla",
                   ),
                 ),
               ],
             ),
           ),
+          // Lazy-loaded day grid
           Expanded(
-            child: days.isEmpty
-                ? Center(
+            child: visibleDays.isEmpty
+                ? const Center(
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
+                      padding: EdgeInsets.all(24),
                       child: Text(
-                        _phaseFilter == 2
-                            ? 'Henüz tamamlanan gün yok. İlk kutucukla güzel bir başlangıç yapabilirsin.'
-                            : 'Bu görünümde gösterilecek gün yok.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13.5),
+                        'Bu filtrede gösterilecek gün bulunmuyor.',
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   )
                 : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final bool useThreeCols =
-                          constraints.maxWidth >= 720 || settings.compactThreeColMobile;
-                      final int crossAxisCount = useThreeCols ? 3 : 1;
-                      final bool compactCards = useThreeCols && constraints.maxWidth < 720;
-                      final double mainExtent = compactCards
-                          ? (settings.includeVitir ? 158 : 138)
-                          : (settings.includeVitir ? 250 : 216);
-
+                    builder: (ctx, constraints) {
+                      final int crossAxisCount = isThreeColCompact
+                          ? 3
+                          : (constraints.maxWidth >= 700 ? 3 : (constraints.maxWidth >= 460 ? 2 : 1));
+                      final double estimatedHeight = isThreeColCompact
+                          ? (settings.includeVitir ? 156 : 138)
+                          : (settings.wideBoxesMode
+                              ? (settings.includeVitir ? 305 : 265)
+                              : (settings.includeVitir ? 265 : 230));
                       return GridView.builder(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                        controller: _scrollCtrl,
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          2,
+                          12,
+                          settings.oneHandedMode ? 88 : 22,
+                        ),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: crossAxisCount,
-                          crossAxisSpacing: compactCards ? 6 : 10,
-                          mainAxisSpacing: compactCards ? 6 : 10,
-                          mainAxisExtent: mainExtent,
+                          mainAxisSpacing: isThreeColCompact ? 6 : 10,
+                          crossAxisSpacing: isThreeColCompact ? 6 : 10,
+                          mainAxisExtent: estimatedHeight,
                         ),
-                        itemCount: days.length,
-                        itemBuilder: (context, index) {
-                          final dayNumber = days[index];
-                          final slots = CalculationService.slotsRequiredForDay(
+                        itemCount: visibleDays.length,
+                        itemBuilder: (_, idx) {
+                          final dayNumber = visibleDays[idx];
+                          final requiredSlots = CalculationService.slotsRequiredForDay(
                             dayNumber: dayNumber,
                             settings: settings,
-                            fullTrackingDays: summary.fullTrackingDays,
-                            remainderDebtDays: summary.remainderDebtDays,
                           );
-
                           return DayKazaCard(
                             dayNumber: dayNumber,
-                            requiredSlots: slots,
                             prayers: prayers,
-                            marks: controller.marks,
-                            noteText: controller.notes[dayNumber]?.note,
-                            compact: compactCards,
-                            onToggleBox: (prayer, slotIdx) {
-                              controller.toggleBox(
-                                dayNumber: dayNumber,
-                                prayer: prayer,
-                                slotIndex: slotIdx,
-                              );
-                            },
-                            onLongPressNote: () => _showNoteSheet(
-                              context,
-                              controller,
-                              dayNumber,
+                            slotCount: requiredSlots,
+                            marks: c.marks,
+                            hasNote: c.notes.containsKey(dayNumber),
+                            largeText: settings.largeTextMode,
+                            compact: isThreeColCompact,
+                            wideBoxes: settings.wideBoxesMode,
+                            onToggleBox: (prayer, slotIdx) => c.toggleMark(
+                              dayNumber: dayNumber,
+                              prayer: prayer,
+                              slotIndex: slotIdx,
                             ),
+                            onOpenDayActions: () => _openDayActionsSheet(dayNumber),
                           );
                         },
                       );
@@ -563,6 +671,80 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+      bottomSheet: settings.oneHandedMode
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: Theme.of(context).dividerColor),
+                ),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => c.completeDaySet(summary.nextIncompleteDay),
+                        icon: const Icon(Icons.done_all, size: 18),
+                        label: Text('Gün ${summary.nextIncompleteDay} Seti Tamamla'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      tooltip: 'Geri Al',
+                      onPressed: c.history.isEmpty ? null : c.undoLastAction,
+                      icon: const Icon(Icons.undo),
+                    ),
+                    IconButton.filledTonal(
+                      tooltip: 'Güne Atla',
+                      onPressed: () => _openJumpDialog(summary),
+                      icon: const Icon(Icons.search),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
+      floatingActionButton: settings.oneHandedMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => c.completeDaySet(summary.nextIncompleteDay),
+              icon: const Icon(Icons.done_all),
+              label: Text('Gün ${summary.nextIncompleteDay} · 3\'lü Set'),
+            ),
+    );
+  }
+}
+
+class _FilterButton extends StatelessWidget {
+  const _FilterButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          color: selected ? Colors.white : null,
+        ),
+      ),
+      selected: selected,
+      selectedColor: primary,
+      checkmarkColor: Colors.white,
+      onSelected: (_) => onTap(),
     );
   }
 }

@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Layers, Square } from 'lucide-react';
-import type { ChartConfig, FillMap, HistoryRecord, LayoutMetrics, PagePlan, PrayerKey } from '../types/chart';
-import { countProgressInRange } from '../utils/chartLayout';
-import type { DebtMetricsSummary } from '../utils/debtCalculator';
+import type {
+  ChartConfig,
+  FillMap,
+  HistoryRecord,
+  KazaTemplateSpec,
+  LayoutMetrics,
+  PagePlan,
+  PrayerKey,
+} from '../types/chart';
+import { buildPages, countProgressInRange } from '../utils/chartLayout';
+import { getIncompleteDayNumbers, type DebtMetricsSummary } from '../utils/debtCalculator';
 import { A4PageSheet } from './A4PageSheet';
 import { DebtTrackerPanel } from './DebtTrackerPanel';
 import { ExportBar } from './ExportBar';
@@ -12,19 +20,25 @@ interface ChartStageViewProps {
   metrics: LayoutMetrics;
   pages: PagePlan[];
   fills: FillMap;
+  markTimestamps: Record<string, number>;
+  streakFreezes: string[];
   summary: DebtMetricsSummary;
   history: HistoryRecord[];
   notes: Record<number, string>;
   nextIncompleteDay: number;
   celebrationMessage: string | null;
+  backupOverdue: boolean;
   onDismissCelebration: () => void;
   onUpdateConfig: (patch: Partial<ChartConfig>) => void;
+  onApplyTemplate: (tpl: KazaTemplateSpec) => void;
+  onToggleStreakFreeze: (dateKey: string) => boolean;
   onToggleBox: (day: number, prayer: PrayerKey, boxIndex: number) => void;
   onCompleteNextDay: () => void;
   onUndo: () => void;
   onSaveNote: (dayNumber: number, text: string) => void;
-  onExportBackup: () => void;
-  onImportBackup: (rawJson: string) => void;
+  onExportBackup: (passphrase?: string) => void;
+  onExportCsv: () => void;
+  onImportBackup: (rawJson: string, mergeMode: boolean, passphrase?: string) => string;
   onBackToSample: () => void;
   onPrint: () => void;
 }
@@ -50,20 +64,26 @@ function useIsMobileViewport(): boolean {
 export function ChartStageView({
   config,
   metrics,
-  pages,
+  pages: basePages,
   fills,
+  markTimestamps,
+  streakFreezes,
   summary,
   history,
   notes,
   nextIncompleteDay,
   celebrationMessage,
+  backupOverdue,
   onDismissCelebration,
   onUpdateConfig,
+  onApplyTemplate,
+  onToggleStreakFreeze,
   onToggleBox,
   onCompleteNextDay,
   onUndo,
   onSaveNote,
   onExportBackup,
+  onExportCsv,
   onImportBackup,
   onBackToSample,
   onPrint,
@@ -74,12 +94,49 @@ export function ChartStageView({
   const [zoom, setZoom] = useState(0.84);
   const isMobile = useIsMobileViewport();
 
-  const isRose = config.themeMode === 'rose';
-  const accentText = isRose ? 'text-[#881337] dark:text-rose-300' : 'text-[#14532D] dark:text-emerald-400';
-  const accentRange = isRose ? 'accent-[#881337]' : 'accent-[#14532D]';
-  const toolbarSurface = isRose
-    ? 'bg-[#FFFCFB] dark:bg-zinc-900 border-[#E7D8D6] dark:border-zinc-700'
-    : 'bg-[#FBF9F5] dark:bg-zinc-900 border-stone-200/90 dark:border-zinc-700';
+  const pages = useMemo(() => {
+    if (!config.onlyIncompletePrint) return basePages;
+    const incompleteDays = getIncompleteDayNumbers({
+      startDay: config.startDay,
+      totalDays: config.totalDays,
+      totalDebtDays: config.totalDebtDays,
+      dailyTarget: config.dailyTarget,
+      includeVitir: config.includeVitir,
+      fills,
+    });
+    if (incompleteDays.length === 0) return basePages;
+    return buildPages(config, incompleteDays);
+  }, [config, basePages, fills]);
+
+  const isDarkTheme = config.themeMode === 'dark' || config.themeMode === 'midnight';
+  const isRose = config.themeMode === 'rose' || config.themeMode === 'midnight';
+  const accentHex =
+    config.customAccentHex ??
+    (config.themeMode === 'midnight'
+      ? '#F0ABBF'
+      : isRose
+        ? '#881337'
+        : '#14532D');
+
+  const accentText =
+    config.themeMode === 'emerald'
+      ? 'text-[#14532D] dark:text-emerald-300'
+      : config.themeMode === 'midnight'
+        ? 'text-[#F0ABBF]'
+        : isRose
+          ? 'text-[#881337] dark:text-rose-300'
+          : 'text-[#14532D] dark:text-emerald-400';
+
+  const toolbarSurface =
+    config.themeMode === 'midnight'
+      ? 'bg-[#161B24] border-[#2B3445] text-zinc-100'
+      : config.themeMode === 'emerald'
+        ? 'bg-[#FCFEFC] border-[#CDE0D2]'
+        : config.themeMode === 'rose'
+          ? 'bg-[#FFFCFB] border-[#E7D8D6]'
+          : isDarkTheme
+            ? 'bg-zinc-900 border-zinc-700'
+            : 'bg-[#FBF9F5] border-stone-200/90';
 
   const safeIndex = Math.min(activePageIndex, Math.max(0, pages.length - 1));
   const currentPage = pages[safeIndex];
@@ -99,8 +156,8 @@ export function ChartStageView({
       setActivePageIndex(pageIdx);
       return;
     }
-    const clampedTotal = Math.min(2000, Math.max(200, config.totalDays));
-    onUpdateConfig({ startDay: targetDay, totalDays: clampedTotal });
+    const clampedTotal = Math.min(5000, Math.max(200, config.totalDays));
+    onUpdateConfig({ startDay: targetDay, totalDays: clampedTotal, onlyIncompletePrint: false });
     setActivePageIndex(0);
     setAllBatchIndex(0);
   };
@@ -110,11 +167,11 @@ export function ChartStageView({
       {/* Stage Heading & Exports */}
       <div className="no-print flex flex-col gap-4 border-b border-stone-300/80 dark:border-zinc-700 pb-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-xs font-medium text-stone-500 dark:text-zinc-400">
+          <div className="flex items-center gap-3 text-xs font-medium opacity-75">
             <button
               type="button"
               onClick={onBackToSample}
-              className="inline-flex items-center gap-1 font-semibold text-stone-700 dark:text-zinc-200 hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 font-semibold hover:opacity-100 transition-opacity cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Örnek Taslağa Dön</span>
@@ -122,7 +179,10 @@ export function ChartStageView({
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">Gün {config.startDay}–{endDay}</span>
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{pages.length} Dikey A4 Sayfa</span>
+            <span className="tabular-nums">
+              {pages.length} Dikey A4 Sayfa
+              {config.onlyIncompletePrint ? ' (Sadece Eksikler)' : ''}
+            </span>
           </div>
 
           {progress.filledBoxes > 0 && (
@@ -134,10 +194,10 @@ export function ChartStageView({
 
         <div className="flex flex-col gap-4">
           <div>
-            <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-stone-900 dark:text-zinc-100 tracking-tight leading-tight m-0">
+            <h1 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight leading-tight m-0">
               {config.totalDays} Günlük Çizelge
             </h1>
-            <p className="text-sm text-stone-600 dark:text-zinc-400 mt-1.5 m-0 tabular-nums">
+            <p className="text-sm opacity-75 mt-1.5 m-0 tabular-nums">
               Her sayfada 3 eşit sütun · Taşma yok (en az {Math.min(metrics.spareHeightPage1Mm, metrics.spareHeightContMm).toFixed(1).replace('.', ',')} mm alt güvenlik payı) · {metrics.spec.boxSizeMm.toFixed(1).replace('.', ',')} mm kare kutucuklar.
             </p>
           </div>
@@ -146,27 +206,33 @@ export function ChartStageView({
         </div>
       </div>
 
-      {/* Gift Dedication, Quote, 7-Day Activity, Breakdown, Milestones & Actions */}
+      {/* Main Nazdar v3 Panel */}
       <DebtTrackerPanel
         config={config}
+        fills={fills}
+        markTimestamps={markTimestamps}
+        streakFreezes={streakFreezes}
         summary={summary}
         history={history}
         notes={notes}
         nextIncompleteDay={nextIncompleteDay}
         celebrationMessage={celebrationMessage}
+        backupOverdue={backupOverdue}
         onDismissCelebration={onDismissCelebration}
         onUpdateConfig={onUpdateConfig}
+        onApplyTemplate={onApplyTemplate}
+        onToggleStreakFreeze={onToggleStreakFreeze}
         onCompleteNextDay={onCompleteNextDay}
         onUndo={onUndo}
         onSaveNote={onSaveNote}
         onJumpToDay={handleJumpToDay}
         onExportBackup={onExportBackup}
+        onExportCsv={onExportCsv}
         onImportBackup={onImportBackup}
       />
 
       {/* Viewer Toolbar */}
       <div className={`no-print flex flex-wrap items-center justify-between gap-3 border rounded-xl px-4 py-2.5 ${toolbarSurface}`}>
-        {/* View Mode Switch */}
         <div className="flex items-center gap-1 bg-stone-200/70 dark:bg-zinc-800 p-1 rounded-md">
           <button
             type="button"
@@ -175,7 +241,7 @@ export function ChartStageView({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
               viewMode === 'single'
                 ? 'bg-white dark:bg-zinc-700 text-stone-900 dark:text-white shadow-sm'
-                : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
+                : 'text-stone-600 dark:text-zinc-400'
             }`}
           >
             <Square className="w-3.5 h-3.5" aria-hidden="true" />
@@ -188,7 +254,7 @@ export function ChartStageView({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
               viewMode === 'all'
                 ? 'bg-white dark:bg-zinc-700 text-stone-900 dark:text-white shadow-sm'
-                : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
+                : 'text-stone-600 dark:text-zinc-400'
             }`}
           >
             <Layers className="w-3.5 h-3.5" aria-hidden="true" />
@@ -196,7 +262,19 @@ export function ChartStageView({
           </button>
         </div>
 
-        {/* Page Jump */}
+        <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+          <input
+            type="checkbox"
+            checked={config.onlyIncompletePrint}
+            onChange={(e) => {
+              onUpdateConfig({ onlyIncompletePrint: e.target.checked });
+              setActivePageIndex(0);
+              setAllBatchIndex(0);
+            }}
+          />
+          <span>Sadece Eksik Günler</span>
+        </label>
+
         {viewMode === 'single' && currentPage && (
           <div className="flex items-center gap-2">
             <button
@@ -204,7 +282,7 @@ export function ChartStageView({
               onClick={() => setActivePageIndex((i) => Math.max(0, i - 1))}
               disabled={safeIndex === 0}
               aria-label="Önceki sayfa"
-              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 disabled:opacity-40 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -227,14 +305,13 @@ export function ChartStageView({
               onClick={() => setActivePageIndex((i) => Math.min(pages.length - 1, i + 1))}
               disabled={safeIndex >= pages.length - 1}
               aria-label="Sonraki sayfa"
-              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 hover:bg-stone-50 dark:hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 disabled:opacity-40 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {/* Batch Pagination when viewing all pages on large ranges (e.g., 2000 days) */}
         {viewMode === 'all' && totalBatches > 1 && (
           <div className="flex items-center gap-2 text-xs">
             <button
@@ -242,11 +319,11 @@ export function ChartStageView({
               onClick={() => setAllBatchIndex((b) => Math.max(0, b - 1))}
               disabled={safeBatchIndex === 0}
               aria-label="Önceki sayfa grubu"
-              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 disabled:opacity-40 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
-            <span className="font-semibold text-stone-700 dark:text-zinc-200 tabular-nums whitespace-nowrap">
+            <span className="font-semibold tabular-nums whitespace-nowrap">
               Sayfa {batchStart + 1}–{batchEnd} / {pages.length}
             </span>
             <button
@@ -254,15 +331,14 @@ export function ChartStageView({
               onClick={() => setAllBatchIndex((b) => Math.min(totalBatches - 1, b + 1))}
               disabled={safeBatchIndex >= totalBatches - 1}
               aria-label="Sonraki sayfa grubu"
-              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 disabled:opacity-40 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {/* Zoom control (desktop) */}
-        <label className="hidden sm:flex items-center gap-2 text-xs font-medium text-stone-600 dark:text-zinc-400">
+        <label className="hidden sm:flex items-center gap-2 text-xs font-medium opacity-75">
           <span>Yakınlaştır</span>
           <input
             type="range"
@@ -272,9 +348,10 @@ export function ChartStageView({
             value={zoom}
             onChange={(e) => setZoom(Number(e.target.value))}
             aria-label="Önizleme yakınlaştırma oranı"
-            className={`w-24 cursor-pointer ${accentRange}`}
+            className="w-24 cursor-pointer"
+            style={{ accentColor: accentHex }}
           />
-          <span className="tabular-nums w-9 text-right font-semibold text-stone-800 dark:text-zinc-200">
+          <span className="tabular-nums w-9 text-right font-semibold">
             %{Math.round(zoom * 100)}
           </span>
         </label>
@@ -300,8 +377,8 @@ export function ChartStageView({
                 className={visibleOnScreen ? 'block' : 'hidden print:block'}
               >
                 {viewMode === 'all' && visibleOnScreen && (
-                  <div className="no-print mb-2 flex items-center justify-between text-xs text-stone-500 dark:text-zinc-400 px-1 tabular-nums">
-                    <span className="font-bold text-stone-800 dark:text-zinc-200">Sayfa {page.pageNumber} / {page.totalPages}</span>
+                  <div className="no-print mb-2 flex items-center justify-between text-xs opacity-70 px-1 tabular-nums">
+                    <span className="font-bold">Sayfa {page.pageNumber} / {page.totalPages}</span>
                     <span>Gün {page.startDay} – Gün {page.endDay}</span>
                   </div>
                 )}

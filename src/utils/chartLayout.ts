@@ -5,6 +5,7 @@ import type {
   DensityPresetId,
   DensitySpec,
   FillMap,
+  KazaTemplateSpec,
   LayoutMetrics,
   PagePlan,
   PenColorOption,
@@ -43,6 +44,54 @@ export const PRAYER_NAMES_PLAIN: Record<PrayerKey, string> = {
   yatsi: 'Yatsı',
   vitir: 'Vitir',
 };
+
+export const KAZA_TEMPLATES: readonly KazaTemplateSpec[] = [
+  {
+    id: 'classic_1883',
+    label: 'Klasik 1883 Gün',
+    description: "3'lü setle 627 tam gün + 2 günlük kalan borç (628 satır)",
+    totalDebtDays: 1883,
+    dailyTarget: 3,
+    printTotalDays: 628,
+    locksDebt: false,
+  },
+  {
+    id: 'intensive_2000',
+    label: '2000 Günlük Yoğun Plan',
+    description: "3'lü setle 666 tam gün + 2 günlük kalan borç (667 satır)",
+    totalDebtDays: 2000,
+    dailyTarget: 3,
+    printTotalDays: 667,
+    locksDebt: false,
+  },
+  {
+    id: 'phased_200',
+    label: '200 Günlük Fazlı Plan',
+    description: 'Başlangıç için motive edici ilk 200 gün',
+    totalDebtDays: 200,
+    dailyTarget: 3,
+    printTotalDays: 67,
+    locksDebt: false,
+  },
+  {
+    id: 'phased_300',
+    label: '300 Günlük Fazlı Plan',
+    description: 'Orta vadeli 300 günlük kararlı takip planı',
+    totalDebtDays: 300,
+    dailyTarget: 3,
+    printTotalDays: 100,
+    locksDebt: false,
+  },
+  {
+    id: 'custom_locked',
+    label: 'Özel Borç & Kilit',
+    description: 'Mevcut borç gününü sabitle ve yanlışlıkla değişmesin diye kilitle',
+    totalDebtDays: 2000,
+    dailyTarget: 3,
+    printTotalDays: 667,
+    locksDebt: true,
+  },
+];
 
 export const DENSITY_PRESETS: Record<DensityPresetId, DensitySpec> = {
   economy: {
@@ -116,20 +165,38 @@ export const PEN_COLORS: readonly PenColorOption[] = [
   { id: 'navy', label: 'Lacivert', hex: '#1E3A8A' },
   { id: 'plum', label: 'Mürdüm', hex: '#581C87' },
   { id: 'amber', label: 'Kehribar', hex: '#92400E' },
+  { id: 'sage', label: 'Adaçayı', hex: '#3F6212' },
+];
+
+export const ACCENT_PRESETS: readonly PenColorOption[] = [
+  { id: 'rose', label: 'Gül Kurusu', hex: '#881337' },
+  { id: 'blush', label: 'Zarif Pudra', hex: '#BE185D' },
+  { id: 'emerald', label: 'Zümrüt', hex: '#14532D' },
+  { id: 'ocean', label: 'Lacivert', hex: '#1E3A8A' },
+  { id: 'plum', label: 'Mürdüm', hex: '#581C87' },
+  { id: 'bronze', label: 'Altın Kahve', hex: '#92400E' },
 ];
 
 export const DEFAULT_CONFIG: ChartConfig = {
   title: 'Kaza Namazı Takip Çizelgesi',
-  ownerName: '',
+  customAppTitle: 'Nazdar · Kaza Takip',
+  ownerName: 'Nazdar',
   senderName: '',
-  dedicationMessage: 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.',
+  dedicationMessage: 'Nazdar için hazırlandı. Her adımında yanında olmak dileğiyle, Allah kabul etsin.',
+  showGiftBanner: true,
+  lockDedication: false,
+  hideIdentityInPrivacy: true,
+  decoyModeEnabled: false,
   showDailyQuote: true,
   startDay: 1,
   totalDays: 200,
   totalDebtDays: 2000,
   dailyTarget: 3,
+  debtLocked: false,
   themeMode: 'rose',
+  customAccentHex: null,
   largeText: false,
+  wideBoxesMode: false,
   density: 'standard',
   borderWeight: 'bold',
   boxShape: 'square',
@@ -140,17 +207,22 @@ export const DEFAULT_CONFIG: ChartConfig = {
   showCardBorder: true,
   showColumnGuidesOnSample: true,
   printFilledBoxes: false,
+  onlyIncompletePrint: false,
   activePenColor: '#881337',
+  weeklyGoalMinPrayers: 75,
+  streakFreezeAllowance: 2,
+  backupReminderDays: 7,
+  lastBackupEpochMs: 0,
 };
 
 export function clampStartDay(value: number): number {
   if (!Number.isFinite(value)) return 1;
-  return Math.max(1, Math.min(9999, Math.round(value)));
+  return Math.max(1, Math.min(99999, Math.round(value)));
 }
 
 export function clampTotalDays(value: number): number {
   if (!Number.isFinite(value)) return 200;
-  return Math.max(1, Math.min(2000, Math.round(value)));
+  return Math.max(1, Math.min(5000, Math.round(value)));
 }
 
 export function getActivePrayers(includeVitir: boolean): PrayerKey[] {
@@ -252,26 +324,30 @@ export function computeLayoutMetrics(config: ChartConfig): LayoutMetrics {
   };
 }
 
-export function buildPages(config: ChartConfig): PagePlan[] {
+export function buildPages(config: ChartConfig, dayOverrideList?: number[]): PagePlan[] {
   const startDay = clampStartDay(config.startDay);
   const totalDays = clampTotalDays(config.totalDays);
   const metrics = computeLayoutMetrics({ ...config, startDay, totalDays });
 
+  const allDays: number[] =
+    dayOverrideList && dayOverrideList.length > 0
+      ? dayOverrideList
+      : Array.from({ length: totalDays }, (_, i) => startDay + i);
+
   const pages: PagePlan[] = [];
-  let cursor = startDay;
-  const lastDay = startDay + totalDays - 1;
+  let cursorIdx = 0;
   let pageNumber = 1;
 
-  while (cursor <= lastDay) {
+  const estimatedPages = (() => {
+    if (allDays.length <= metrics.daysPerPage1) return 1;
+    return 1 + Math.ceil((allDays.length - metrics.daysPerPage1) / metrics.daysPerPageCont);
+  })();
+
+  while (cursorIdx < allDays.length) {
     const isFirstPage = pageNumber === 1;
     const daysPerColumn = isFirstPage ? metrics.daysPerColumnPage1 : metrics.daysPerColumnCont;
     const capacity = daysPerColumn * COLUMNS_PER_PAGE;
-    const sliceEnd = Math.min(lastDay, cursor + capacity - 1);
-    const pageDays: number[] = [];
-
-    for (let d = cursor; d <= sliceEnd; d += 1) {
-      pageDays.push(d);
-    }
+    const pageDays = allDays.slice(cursorIdx, cursorIdx + capacity);
 
     const columns: (number | null)[][] = [[], [], []];
 
@@ -293,7 +369,7 @@ export function buildPages(config: ChartConfig): PagePlan[] {
 
     pages.push({
       pageNumber,
-      totalPages: metrics.totalPages,
+      totalPages: estimatedPages,
       isFirstPage,
       daysPerColumn,
       startDay: pageDays[0],
@@ -301,7 +377,7 @@ export function buildPages(config: ChartConfig): PagePlan[] {
       columns,
     });
 
-    cursor = sliceEnd + 1;
+    cursorIdx += capacity;
     pageNumber += 1;
   }
 

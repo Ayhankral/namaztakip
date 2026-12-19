@@ -10,7 +10,24 @@ export type DayLabelFormat = 'gun-n' | 'n-gun' | 'n-gun-eq';
 
 export type FlowOrder = 'column' | 'row';
 
-export type AppThemeMode = 'rose' | 'paper' | 'light' | 'dark';
+export type AppThemeMode = 'rose' | 'midnight' | 'emerald' | 'paper' | 'light' | 'dark';
+
+export type KazaTemplateId =
+  | 'classic_1883'
+  | 'intensive_2000'
+  | 'phased_200'
+  | 'phased_300'
+  | 'custom_locked';
+
+export interface KazaTemplateSpec {
+  id: KazaTemplateId;
+  label: string;
+  description: string;
+  totalDebtDays: number;
+  dailyTarget: number;
+  printTotalDays: number;
+  locksDebt: boolean;
+}
 
 export interface HistoryChange {
   key: string;
@@ -35,16 +52,24 @@ export interface PenColorOption {
 
 export interface ChartConfig {
   title: string;
+  customAppTitle: string;
   ownerName: string;
   senderName: string;
   dedicationMessage: string;
+  showGiftBanner: boolean;
+  lockDedication: boolean;
+  hideIdentityInPrivacy: boolean;
+  decoyModeEnabled: boolean;
   showDailyQuote: boolean;
   startDay: number;
   totalDays: number;
   totalDebtDays: number;
   dailyTarget: number;
+  debtLocked: boolean;
   themeMode: AppThemeMode;
+  customAccentHex: string | null;
   largeText: boolean;
+  wideBoxesMode: boolean;
   density: DensityPresetId;
   borderWeight: BorderWeightId;
   boxShape: BoxShapeId;
@@ -55,7 +80,12 @@ export interface ChartConfig {
   showCardBorder: boolean;
   showColumnGuidesOnSample: boolean;
   printFilledBoxes: boolean;
+  onlyIncompletePrint: boolean;
   activePenColor: string;
+  weeklyGoalMinPrayers: number;
+  streakFreezeAllowance: number;
+  backupReminderDays: number;
+  lastBackupEpochMs: number;
 }
 
 export interface DensitySpec {

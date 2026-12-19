@@ -59,18 +59,24 @@ export function ExportBar({ config, fills, onPrint }: ExportBarProps) {
     flashNotice('Tablo (.csv) dosyası indirildi');
   };
 
-  const isRose = config.themeMode === 'rose';
-  const primaryBtn = isRose
-    ? 'bg-[#881337] hover:bg-[#70102D] focus-visible:outline-[#881337]'
-    : 'bg-[#14532D] hover:bg-[#114424] focus-visible:outline-[#14532D]';
-  const noticeColor = isRose ? 'text-[#881337] dark:text-rose-300' : 'text-[#14532D] dark:text-emerald-400';
+  const isRose = config.themeMode === 'rose' || config.themeMode === 'midnight';
+  const primaryBg =
+    config.customAccentHex ??
+    (isRose ? '#881337' : '#14532D');
+  const noticeColor =
+    config.themeMode === 'midnight'
+      ? 'text-[#F0ABBF]'
+      : isRose
+        ? 'text-[#881337] dark:text-rose-300'
+        : 'text-[#14532D] dark:text-emerald-400';
 
   return (
     <div className="flex flex-wrap items-center gap-2 no-print">
       <button
         type="button"
         onClick={onPrint}
-        className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${primaryBtn}`}
+        className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-md transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#881337]"
+        style={{ backgroundColor: primaryBg }}
       >
         <Printer className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Yazdır / PDF Kaydet</span>

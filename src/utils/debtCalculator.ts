@@ -1,5 +1,6 @@
 import type { ChartConfig, FillMap, HistoryRecord, PrayerKey } from '../types/chart';
 import { PRAYER_NAMES_PLAIN, getActivePrayers, getBoxKey } from './chartLayout';
+import { formatLocalDateKey, isFridayDate, lookupSpecialIslamicDay, type SpecialDayKind } from './islamicCalendar';
 
 export interface MilestoneInfo {
   targetDays: number;
@@ -24,6 +25,45 @@ export interface DailyActivityPoint {
   count: number;
 }
 
+export interface HeatmapCellInfo {
+  dateKey: string;
+  displayDate: string;
+  count: number;
+  isFrozen: boolean;
+  isFriday: boolean;
+  specialLabel: string | null;
+  specialKind: SpecialDayKind | null;
+}
+
+export type WeeklyPaceStatus = 'ahead' | 'on_track' | 'behind';
+
+export interface ExtraDailySimulation {
+  extraPrayersPerDay: number;
+  daysNeeded: number;
+  daysSaved: number;
+  estimatedDateIso: string;
+}
+
+export interface SmartCalculatorInput {
+  currentAge: number;
+  pubertyAge: number;
+  regularYears: number;
+  travelDays: number;
+  customDeductionDays: number;
+  dailyTargetSlots: number;
+  includeVitir: boolean;
+}
+
+export interface SmartCalculatorResult {
+  grossDays: number;
+  deductedDays: number;
+  netDebtDays: number;
+  totalPrayers: number;
+  trackingDays: number;
+  baseFinishDateIso: string;
+  simulations: ExtraDailySimulation[];
+}
+
 export interface DebtMetricsSummary {
   totalDebtDays: number;
   dailyTarget: number;
@@ -39,13 +79,17 @@ export interface DebtMetricsSummary {
   completionPercent: number;
   currentStreakDays: number;
   bestStreakDays: number;
+  usedFreezesCount: number;
+  remainingFreezesCount: number;
   todayPrayersCount: number;
   dailyVelocity: number;
   weeklyVelocity: number;
+  weeklyPaceStatus: WeeklyPaceStatus;
   estimatedFinishDateIso: string;
   milestones: MilestoneInfo[];
   prayerBreakdown: PrayerBreakdownItem[];
   last7Days: DailyActivityPoint[];
+  heatmapCells: HeatmapCellInfo[];
 }
 
 export interface BackupDocument {
@@ -56,6 +100,7 @@ export interface BackupDocument {
   markTimestamps: Record<string, number>;
   notes: Record<number, string>;
   history: HistoryRecord[];
+  streakFreezes?: string[];
 }
 
 const WEEKDAY_SHORT_TR = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] as const;
@@ -74,11 +119,7 @@ export function getRequiredSlotsForDay(
 }
 
 function toLocalDateKey(epochMs: number): string {
-  const d = new Date(epochMs);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return formatLocalDateKey(new Date(epochMs));
 }
 
 function parseDateKey(key: string): Date {
@@ -95,6 +136,7 @@ function buildMilestoneLabel(targetDays: number, totalTrackingDays: number): str
   if (targetDays === 200) return '1. Büyük Aşama (200 Gün)';
   if (targetDays === 300) return '300 Gün Eşiği';
   if (targetDays === 500) return '500 Gün Eşiği';
+  if (targetDays === 1000) return '1000 Gün Eşiği';
   return `${targetDays} Gün`;
 }
 
@@ -104,9 +146,16 @@ export function computeDebtSummary(params: {
   includeVitir: boolean;
   fills: FillMap;
   markTimestamps: Record<string, number>;
+  streakFreezes?: string[];
+  streakFreezeAllowance?: number;
+  weeklyGoalMinPrayers?: number;
   nowMs?: number;
 }): DebtMetricsSummary {
   const nowMs = params.nowMs ?? Date.now();
+  const freezeList = params.streakFreezes ?? [];
+  const freezeSet = new Set(freezeList);
+  const freezeAllowance = params.streakFreezeAllowance ?? 2;
+
   const totalDebtDays = Math.max(1, Math.round(params.totalDebtDays));
   const dailyTarget = Math.max(1, Math.round(params.dailyTarget));
   const prayers = getActivePrayers(params.includeVitir);
@@ -158,7 +207,8 @@ export function computeDebtSummary(params: {
   const completionPercent =
     totalPrayerDebt === 0 ? 0 : Math.min(100, (completedPrayerCount / totalPrayerDebt) * 100);
 
-  // Streaks
+  // Streaks with freeze gap bridging
+  const bridgedSet = new Set<string>([...activeDateKeys, ...freezeSet]);
   const sortedDates = Array.from(activeDateKeys).sort();
   let bestStreakDays = sortedDates.length > 0 ? 1 : 0;
   let run = 1;
@@ -168,32 +218,47 @@ export function computeDebtSummary(params: {
     const diffDays = Math.round((curr.getTime() - prev.getTime()) / 86_400_000);
     if (diffDays === 1) {
       run += 1;
-      if (run > bestStreakDays) bestStreakDays = run;
     } else if (diffDays > 1) {
-      run = 1;
+      let allFrozen = true;
+      for (let step = 1; step < diffDays; step += 1) {
+        const mid = new Date(prev.getTime());
+        mid.setDate(mid.getDate() + step);
+        if (!freezeSet.has(toLocalDateKey(mid.getTime()))) {
+          allFrozen = false;
+          break;
+        }
+      }
+      run = allFrozen ? run + 1 : 1;
     }
+    if (run > bestStreakDays) bestStreakDays = run;
   }
 
   const todayKey = toLocalDateKey(nowMs);
+  const monthPrefix = todayKey.slice(0, 8);
+  const usedFreezesCount = freezeList.filter((k) => k.startsWith(monthPrefix)).length;
+  const remainingFreezesCount = Math.max(0, freezeAllowance - usedFreezesCount);
+
   const yesterdayKey = toLocalDateKey(nowMs - 86_400_000);
   const todayPrayersCount = dateCounts.get(todayKey) ?? 0;
 
   let currentStreakDays = 0;
   let cursorKey: string | null = activeDateKeys.has(todayKey)
     ? todayKey
-    : activeDateKeys.has(yesterdayKey)
+    : bridgedSet.has(yesterdayKey)
       ? yesterdayKey
       : null;
 
-  while (cursorKey && activeDateKeys.has(cursorKey)) {
-    currentStreakDays += 1;
+  while (cursorKey && bridgedSet.has(cursorKey)) {
+    if (activeDateKeys.has(cursorKey)) {
+      currentStreakDays += 1;
+    }
     const prev = parseDateKey(cursorKey);
     prev.setDate(prev.getDate() - 1);
     const nextKey = toLocalDateKey(prev.getTime());
-    cursorKey = activeDateKeys.has(nextKey) ? nextKey : null;
+    cursorKey = bridgedSet.has(nextKey) ? nextKey : null;
   }
 
-  // Last 7 days activity strip (oldest -> today)
+  // Last 7 days activity strip
   const last7Days: DailyActivityPoint[] = [];
   let weeklyVelocity = 0;
   for (let offset = 6; offset >= 0; offset -= 1) {
@@ -210,15 +275,45 @@ export function computeDebtSummary(params: {
     });
   }
 
+  // 12-week (84 days) heatmap with Ramadan, Kandil, Bayram, Friday badges
+  const heatmapCells: HeatmapCellInfo[] = [];
+  for (let offset = 83; offset >= 0; offset -= 1) {
+    const dayDate = new Date(nowMs);
+    dayDate.setHours(0, 0, 0, 0);
+    dayDate.setDate(dayDate.getDate() - offset);
+    const dk = toLocalDateKey(dayDate.getTime());
+    const special = lookupSpecialIslamicDay(dayDate);
+    heatmapCells.push({
+      dateKey: dk,
+      displayDate: `${String(dayDate.getDate()).padStart(2, '0')}.${String(dayDate.getMonth() + 1).padStart(2, '0')}.${dayDate.getFullYear()}`,
+      count: dateCounts.get(dk) ?? 0,
+      isFrozen: freezeSet.has(dk),
+      isFriday: isFridayDate(dayDate),
+      specialLabel: special?.label ?? null,
+      specialKind: special?.kind ?? null,
+    });
+  }
+
   const dailyVelocity = weeklyVelocity / 7;
   const activeDaysInLast7 = last7Days.filter((d) => d.count > 0).length;
-  const pace = activeDaysInLast7 >= 3 && dailyVelocity >= 1 ? dailyVelocity : dailyTarget * prayersPerDay;
+  const pace =
+    activeDaysInLast7 >= 3 && dailyVelocity >= 1 ? dailyVelocity : dailyTarget * prayersPerDay;
   const daysNeeded = remainingPrayerCount === 0 ? 0 : Math.ceil(remainingPrayerCount / pace);
   const finishDate = new Date(nowMs);
   finishDate.setHours(0, 0, 0, 0);
   finishDate.setDate(finishDate.getDate() + daysNeeded);
 
-  const rawTargets = [50, 100, 200, 300, 500].filter((t) => t < totalTrackingDays);
+  const weeklyGoal = params.weeklyGoalMinPrayers && params.weeklyGoalMinPrayers > 0
+    ? params.weeklyGoalMinPrayers
+    : dailyTarget * prayersPerDay * 5;
+  const weeklyPaceStatus: WeeklyPaceStatus =
+    weeklyVelocity >= Math.round(weeklyGoal * 1.15)
+      ? 'ahead'
+      : weeklyVelocity >= weeklyGoal
+        ? 'on_track'
+        : 'behind';
+
+  const rawTargets = [50, 100, 200, 300, 500, 1000].filter((t) => t < totalTrackingDays);
   rawTargets.push(totalTrackingDays);
   const uniqueTargets = Array.from(new Set(rawTargets)).sort((a, b) => a - b);
 
@@ -254,13 +349,82 @@ export function computeDebtSummary(params: {
     completionPercent,
     currentStreakDays,
     bestStreakDays,
+    usedFreezesCount,
+    remainingFreezesCount,
     todayPrayersCount,
     dailyVelocity,
     weeklyVelocity,
+    weeklyPaceStatus,
     estimatedFinishDateIso: toLocalDateKey(finishDate.getTime()),
     milestones,
     prayerBreakdown,
     last7Days,
+    heatmapCells,
+  };
+}
+
+export function simulateExtraDailyPrayers(params: {
+  remainingPrayers: number;
+  dailyTargetPrayers: number;
+  nowMs?: number;
+}): ExtraDailySimulation[] {
+  const nowMs = params.nowMs ?? Date.now();
+  const baseDate = new Date(nowMs);
+  baseDate.setHours(0, 0, 0, 0);
+  const basePace = Math.max(1, params.dailyTargetPrayers);
+  const baseDays =
+    params.remainingPrayers <= 0 ? 0 : Math.ceil(params.remainingPrayers / basePace);
+
+  return [1, 2, 3, 5].map((extra) => {
+    const pace = basePace + extra;
+    const daysNeeded =
+      params.remainingPrayers <= 0 ? 0 : Math.ceil(params.remainingPrayers / pace);
+    const est = new Date(baseDate.getTime());
+    est.setDate(est.getDate() + daysNeeded);
+    return {
+      extraPrayersPerDay: extra,
+      daysNeeded,
+      daysSaved: Math.max(0, baseDays - daysNeeded),
+      estimatedDateIso: toLocalDateKey(est.getTime()),
+    };
+  });
+}
+
+export function calculateSmartDebt(
+  input: SmartCalculatorInput,
+  nowMs = Date.now(),
+): SmartCalculatorResult {
+  const rawYears = Math.max(0, Math.min(100, input.currentAge - input.pubertyAge));
+  const grossDays = Math.round(rawYears * 365);
+  const regularDays = Math.round(Math.max(0, input.regularYears) * 365);
+  const deductedDays = Math.min(
+    grossDays,
+    regularDays + Math.max(0, Math.round(input.travelDays)) + Math.max(0, Math.round(input.customDeductionDays)),
+  );
+  const netDebtDays = Math.max(0, grossDays - deductedDays);
+  const prayersPerDay = input.includeVitir ? 6 : 5;
+  const totalPrayers = netDebtDays * prayersPerDay;
+  const slots = Math.max(1, Math.round(input.dailyTargetSlots));
+  const trackingDays = Math.ceil(netDebtDays / slots);
+
+  const basePace = slots * prayersPerDay;
+  const baseDaysNeeded = totalPrayers === 0 ? 0 : Math.ceil(totalPrayers / basePace);
+  const baseDate = new Date(nowMs);
+  baseDate.setHours(0, 0, 0, 0);
+  baseDate.setDate(baseDate.getDate() + baseDaysNeeded);
+
+  return {
+    grossDays,
+    deductedDays,
+    netDebtDays,
+    totalPrayers,
+    trackingDays,
+    baseFinishDateIso: toLocalDateKey(baseDate.getTime()),
+    simulations: simulateExtraDailyPrayers({
+      remainingPrayers: totalPrayers,
+      dailyTargetPrayers: basePace,
+      nowMs,
+    }),
   };
 }
 
@@ -288,6 +452,43 @@ export function findNextIncompleteDay(params: {
   return totalTrackingDays;
 }
 
+export function getIncompleteDayNumbers(params: {
+  startDay: number;
+  totalDays: number;
+  totalDebtDays: number;
+  dailyTarget: number;
+  includeVitir: boolean;
+  fills: FillMap;
+}): number[] {
+  const prayers = getActivePrayers(params.includeVitir);
+  const list: number[] = [];
+  for (let d = params.startDay; d < params.startDay + params.totalDays; d += 1) {
+    const reqSlots = getRequiredSlotsForDay(d, params.totalDebtDays, params.dailyTarget);
+    let filled = 0;
+    for (const prayer of prayers) {
+      for (let s = 0; s < reqSlots; s += 1) {
+        if (params.fills[getBoxKey(d, prayer, s)]) {
+          filled += 1;
+        }
+      }
+    }
+    if (filled < reqSlots * prayers.length) {
+      list.push(d);
+    }
+  }
+  return list;
+}
+
+export function isBackupOverdue(
+  backupReminderDays: number,
+  lastBackupEpochMs: number,
+  nowMs = Date.now(),
+): boolean {
+  if (backupReminderDays <= 0) return false;
+  if (lastBackupEpochMs <= 0) return true;
+  return nowMs - lastBackupEpochMs >= backupReminderDays * 86_400_000;
+}
+
 export function serializeBackup(doc: BackupDocument): string {
   return JSON.stringify(doc, null, 2);
 }
@@ -305,5 +506,6 @@ export function parseBackup(rawJson: string): BackupDocument {
     markTimestamps: parsed.markTimestamps ?? {},
     notes: parsed.notes ?? {},
     history: Array.isArray(parsed.history) ? parsed.history : [],
+    streakFreezes: Array.isArray(parsed.streakFreezes) ? parsed.streakFreezes : [],
   };
 }

@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Printer, SlidersHorizontal, Smartphone, X } from 'lucide-react';
-import type { ChartConfig, FillMap, HistoryChange, HistoryRecord, PrayerKey } from './types/chart';
+import { EyeOff, Printer, SlidersHorizontal, Smartphone, X } from 'lucide-react';
+import type {
+  ChartConfig,
+  FillMap,
+  HistoryChange,
+  HistoryRecord,
+  KazaTemplateSpec,
+  PrayerKey,
+} from './types/chart';
 import {
   DEFAULT_CONFIG,
   PRAYER_NAMES_PLAIN,
@@ -13,20 +20,30 @@ import {
   computeDebtSummary,
   findNextIncompleteDay,
   getRequiredSlotsForDay,
+  isBackupOverdue,
   parseBackup,
   serializeBackup,
 } from './utils/debtCalculator';
+import {
+  buildBackupCsv,
+  decryptBackupIfEncrypted,
+  encryptBackupJson,
+  mergeBackupDiff,
+} from './utils/backupCrypto';
 import { triggerDownload } from './utils/chartExporters';
 import { ControlSidebar } from './components/ControlSidebar';
 import { SampleStageView } from './components/SampleStageView';
 import { ChartStageView } from './components/ChartStageView';
+import { DecoyNotesView } from './components/DecoyNotesView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
-const CONFIG_STORAGE_KEY = 'kaza_cizelgesi_config_v2';
+const CONFIG_STORAGE_KEY_V3 = 'kaza_cizelgesi_config_v3';
+const CONFIG_STORAGE_KEY_V2 = 'kaza_cizelgesi_config_v2';
 const FILLS_STORAGE_KEY = 'kaza_cizelgesi_fills_v1';
 const TIMESTAMPS_STORAGE_KEY = 'kaza_cizelgesi_timestamps_v1';
 const NOTES_STORAGE_KEY = 'kaza_cizelgesi_notes_v1';
+const FREEZES_STORAGE_KEY = 'kaza_cizelgesi_freezes_v1';
 const HISTORY_STORAGE_KEY = 'kaza_cizelgesi_history_v1';
 const STAGE_STORAGE_KEY = 'kaza_cizelgesi_stage_v1';
 
@@ -40,9 +57,20 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
+/** Zero-data-loss migration from v2 config into v3 while preserving all fills/notes/history. */
 function loadConfig(): ChartConfig {
-  const saved = loadJson<Partial<ChartConfig>>(CONFIG_STORAGE_KEY, {});
-  return { ...DEFAULT_CONFIG, ...saved };
+  const savedV3 = loadJson<Partial<ChartConfig> | null>(CONFIG_STORAGE_KEY_V3, null);
+  if (savedV3) {
+    return { ...DEFAULT_CONFIG, ...savedV3 };
+  }
+  const savedV2 = loadJson<Partial<ChartConfig>>(CONFIG_STORAGE_KEY_V2, {});
+  const migratedOwner =
+    savedV2.ownerName && savedV2.ownerName.trim().length > 0 ? savedV2.ownerName : 'Nazdar';
+  return {
+    ...DEFAULT_CONFIG,
+    ...savedV2,
+    ownerName: migratedOwner,
+  };
 }
 
 function loadInitialStage(): 'sample' | 'chart' {
@@ -65,25 +93,30 @@ export default function App() {
   const [notes, setNotes] = useState<Record<number, string>>(() =>
     loadJson<Record<number, string>>(NOTES_STORAGE_KEY, {}),
   );
+  const [streakFreezes, setStreakFreezes] = useState<string[]>(() =>
+    loadJson<string[]>(FREEZES_STORAGE_KEY, []),
+  );
   const [history, setHistory] = useState<HistoryRecord[]>(() =>
     loadJson<HistoryRecord[]>(HISTORY_STORAGE_KEY, []),
   );
   const [stage, setStage] = useState<'sample' | 'chart'>(loadInitialStage);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [celebrationMessage, setCelebrationMessage] = useState<string | null>(null);
+  const [decoyActive, setDecoyActive] = useState(false);
 
-  // Sync Tailwind v4 class-based dark mode and accessibility text size
+  const isDarkTheme = config.themeMode === 'dark' || config.themeMode === 'midnight';
+
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('dark', config.themeMode === 'dark');
+    root.classList.toggle('dark', isDarkTheme);
     root.style.fontSize = config.largeText ? '17.5px' : '';
-  }, [config.themeMode, config.largeText]);
+  }, [isDarkTheme, config.largeText]);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+      window.localStorage.setItem(CONFIG_STORAGE_KEY_V3, JSON.stringify(config));
     } catch {
-      // Ignore quota errors
+      return;
     }
   }, [config]);
 
@@ -91,7 +124,7 @@ export default function App() {
     try {
       window.localStorage.setItem(FILLS_STORAGE_KEY, JSON.stringify(fills));
     } catch {
-      // Ignore quota errors
+      return;
     }
   }, [fills]);
 
@@ -99,7 +132,7 @@ export default function App() {
     try {
       window.localStorage.setItem(TIMESTAMPS_STORAGE_KEY, JSON.stringify(markTimestamps));
     } catch {
-      // Ignore quota errors
+      return;
     }
   }, [markTimestamps]);
 
@@ -107,15 +140,23 @@ export default function App() {
     try {
       window.localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
     } catch {
-      // Ignore quota errors
+      return;
     }
   }, [notes]);
 
   useEffect(() => {
     try {
+      window.localStorage.setItem(FREEZES_STORAGE_KEY, JSON.stringify(streakFreezes));
+    } catch {
+      return;
+    }
+  }, [streakFreezes]);
+
+  useEffect(() => {
+    try {
       window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history.slice(0, 120)));
     } catch {
-      // Ignore quota errors
+      return;
     }
   }, [history]);
 
@@ -123,7 +164,7 @@ export default function App() {
     try {
       window.localStorage.setItem(STAGE_STORAGE_KEY, stage);
     } catch {
-      // Ignore quota errors
+      return;
     }
   }, [stage]);
 
@@ -139,8 +180,20 @@ export default function App() {
         includeVitir: config.includeVitir,
         fills,
         markTimestamps,
+        streakFreezes,
+        streakFreezeAllowance: config.streakFreezeAllowance,
+        weeklyGoalMinPrayers: config.weeklyGoalMinPrayers,
       }),
-    [config.totalDebtDays, config.dailyTarget, config.includeVitir, fills, markTimestamps],
+    [
+      config.totalDebtDays,
+      config.dailyTarget,
+      config.includeVitir,
+      config.streakFreezeAllowance,
+      config.weeklyGoalMinPrayers,
+      fills,
+      markTimestamps,
+      streakFreezes,
+    ],
   );
 
   const nextIncompleteDay = useMemo(
@@ -154,8 +207,42 @@ export default function App() {
     [config.totalDebtDays, config.dailyTarget, config.includeVitir, fills],
   );
 
+  const backupOverdue = useMemo(
+    () => isBackupOverdue(config.backupReminderDays, config.lastBackupEpochMs),
+    [config.backupReminderDays, config.lastBackupEpochMs],
+  );
+
+  if (decoyActive) {
+    return <DecoyNotesView onExitDecoy={() => setDecoyActive(false)} />;
+  }
+
   const handleUpdateConfig = (patch: Partial<ChartConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleApplyTemplate = (tpl: KazaTemplateSpec) => {
+    setConfig((prev) => {
+      if (prev.debtLocked && tpl.id !== 'custom_locked') return prev;
+      return {
+        ...prev,
+        totalDebtDays: tpl.totalDebtDays,
+        dailyTarget: tpl.dailyTarget,
+        totalDays: Math.min(200, tpl.printTotalDays),
+        debtLocked: tpl.locksDebt,
+      };
+    });
+  };
+
+  const handleToggleStreakFreeze = (dateKey: string): boolean => {
+    if (streakFreezes.includes(dateKey)) {
+      setStreakFreezes((prev) => prev.filter((k) => k !== dateKey));
+      return false;
+    }
+    if (summary.remainingFreezesCount <= 0) {
+      return false;
+    }
+    setStreakFreezes((prev) => [...prev, dateKey].sort());
+    return true;
   };
 
   const applyChanges = (summaryText: string, changes: HistoryChange[]) => {
@@ -241,7 +328,7 @@ export default function App() {
       applyChanges(`Gün ${day} · ${changes.length} vakit toplu tamamlandı`, changes);
       const hitMilestone = summary.milestones.find((m) => !m.reached && newCompleted >= m.targetDays);
       if (hitMilestone) {
-        setCelebrationMessage(`Tebrikler! ${hitMilestone.label} durağına ulaştın. Allah kabul etsin.`);
+        setCelebrationMessage(`Tebrikler ${config.ownerName || 'Nazdar'}! ${hitMilestone.label} durağına ulaştın. Allah kabul etsin.`);
       } else {
         setCelebrationMessage(`Harika gidiyorsun! Gün ${day} tamamlandı. Her adım çok değerli.`);
       }
@@ -282,30 +369,60 @@ export default function App() {
     });
   };
 
-  const handleExportBackup = () => {
-    const json = serializeBackup({
-      schemaVersion: 1,
+  const handleExportBackup = (passphrase?: string) => {
+    const plainJson = serializeBackup({
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       config,
       fills,
       markTimestamps,
       notes,
       history,
+      streakFreezes,
     });
+    const output =
+      passphrase && passphrase.trim().length >= 4
+        ? encryptBackupJson(plainJson, passphrase)
+        : plainJson;
+    const suffix = passphrase && passphrase.trim().length >= 4 ? 'sifreli-' : '';
     triggerDownload(
-      json,
-      `kaza-namazi-yedek-${new Date().toISOString().slice(0, 10)}.json`,
+      output,
+      `kaza-namazi-${suffix}yedek-${new Date().toISOString().slice(0, 10)}.json`,
       'application/json;charset=utf-8',
+    );
+    handleUpdateConfig({ lastBackupEpochMs: Date.now() });
+  };
+
+  const handleExportCsv = () => {
+    const csv = buildBackupCsv({ fills, markTimestamps, notes });
+    triggerDownload(
+      csv,
+      `kaza-namazi-${new Date().toISOString().slice(0, 10)}.csv`,
+      'text/csv;charset=utf-8',
     );
   };
 
-  const handleImportBackup = (rawJson: string) => {
-    const doc = parseBackup(rawJson);
+  const handleImportBackup = (rawJson: string, mergeMode: boolean, passphrase?: string): string => {
+    const plain = decryptBackupIfEncrypted(rawJson, passphrase);
+    const doc = parseBackup(plain);
+    if (mergeMode) {
+      const merged = mergeBackupDiff(
+        { fills, markTimestamps, notes, streakFreezes },
+        doc,
+      );
+      setFills(merged.mergedFills);
+      setMarkTimestamps(merged.mergedTimestamps);
+      setNotes(merged.mergedNotes);
+      setStreakFreezes(merged.mergedFreezes);
+      return `Birleştirildi: +${merged.addedMarks} yeni, ${merged.updatedMarks} güncel, ${merged.mergedNoteCount} not, ${merged.addedFreezes} dondurma.`;
+    }
     setConfig({ ...DEFAULT_CONFIG, ...doc.config });
     setFills(doc.fills);
     setMarkTimestamps(doc.markTimestamps);
     setNotes(doc.notes);
     setHistory(doc.history);
+    setStreakFreezes(doc.streakFreezes ?? []);
+    return 'Yedek tamamen geri yüklendi.';
   };
 
   const handleClearFills = () => {
@@ -334,43 +451,45 @@ export default function App() {
     }
   };
 
-  const isRose = config.themeMode === 'rose';
+  const isRose = config.themeMode === 'rose' || config.themeMode === 'midnight';
+  const accentHex =
+    config.customAccentHex ??
+    (config.themeMode === 'midnight'
+      ? '#F0ABBF'
+      : isRose
+        ? '#881337'
+        : '#14532D');
 
   const canvasClass =
-    config.themeMode === 'dark'
-      ? 'bg-zinc-950 text-zinc-100'
-      : config.themeMode === 'light'
-        ? 'bg-stone-50 text-stone-900'
-        : isRose
-          ? 'bg-[#FAF5F4] text-stone-900'
-          : 'bg-[#f2efe9] text-stone-900';
+    config.themeMode === 'midnight'
+      ? 'bg-[#0E1117] text-zinc-100'
+      : config.themeMode === 'dark'
+        ? 'bg-zinc-950 text-zinc-100'
+        : config.themeMode === 'emerald'
+          ? 'bg-[#F3F7F4] text-stone-900'
+          : config.themeMode === 'light'
+            ? 'bg-stone-50 text-stone-900'
+            : config.themeMode === 'rose'
+              ? 'bg-[#FAF5F4] text-stone-900'
+              : 'bg-[#f2efe9] text-stone-900';
 
   const headerBgClass =
-    config.themeMode === 'dark'
-      ? 'bg-zinc-950/95 border-zinc-800'
-      : config.themeMode === 'light'
-        ? 'bg-stone-50/95 border-stone-200'
-        : isRose
-          ? 'bg-[#FAF5F4]/95 border-[#E7D8D6]'
-          : 'bg-[#f2efe9]/95 border-stone-300/80';
-
-  const navBorderClass = isRose
-    ? 'border-[#881337] dark:border-rose-400'
-    : 'border-[#14532D] dark:border-emerald-400';
-
-  const primaryPrintBtnClass = isRose
-    ? 'bg-[#881337] hover:bg-[#70102D] focus-visible:outline-[#881337]'
-    : 'bg-[#14532D] hover:bg-[#114424] focus-visible:outline-[#14532D]';
-
-  const footerLinkHover = isRose
-    ? 'hover:text-[#881337] dark:hover:text-rose-300'
-    : 'hover:text-[#14532D] dark:hover:text-emerald-400';
+    config.themeMode === 'midnight'
+      ? 'bg-[#0E1117]/95 border-[#2B3445]'
+      : config.themeMode === 'dark'
+        ? 'bg-zinc-950/95 border-zinc-800'
+        : config.themeMode === 'emerald'
+          ? 'bg-[#F3F7F4]/95 border-[#CDE0D2]'
+          : config.themeMode === 'light'
+            ? 'bg-stone-50/95 border-stone-200'
+            : config.themeMode === 'rose'
+              ? 'bg-[#FAF5F4]/95 border-[#E7D8D6]'
+              : 'bg-[#f2efe9]/95 border-stone-300/80';
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-150 ${canvasClass}`}>
-      {/* Clean 3-Zone Top Bar */}
       <header className={`no-print sticky top-0 z-30 backdrop-blur-sm border-b ${headerBgClass}`}>
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4 lg:gap-8">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           <a
             href="#top"
             onClick={(e) => {
@@ -378,20 +497,19 @@ export default function App() {
               setStage('sample');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="font-serif text-lg sm:text-xl font-bold tracking-tight text-stone-900 dark:text-zinc-100 whitespace-nowrap shrink-0"
+            className="font-serif text-base sm:text-xl font-bold tracking-tight whitespace-nowrap truncate min-w-0"
           >
-            Kaza Çizelgesi
+            {config.customAppTitle || 'Nazdar · Kaza Takip'}
           </a>
 
-          <nav aria-label="Çizelge aşamaları" className="hidden md:flex items-center gap-6 text-sm font-medium">
+          <nav aria-label="Çizelge aşamaları" className="hidden md:flex items-center gap-6 text-sm font-medium shrink-0">
             <button
               type="button"
               onClick={() => setStage('sample')}
               className={`whitespace-nowrap shrink-0 cursor-pointer pb-0.5 transition-colors ${
-                stage === 'sample'
-                  ? `text-stone-900 dark:text-white font-semibold border-b-2 ${navBorderClass}`
-                  : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
+                stage === 'sample' ? 'font-semibold border-b-2' : 'opacity-70 hover:opacity-100'
               }`}
+              style={stage === 'sample' ? { borderColor: accentHex } : undefined}
             >
               Örnek Taslak
             </button>
@@ -399,39 +517,49 @@ export default function App() {
               type="button"
               onClick={() => setStage('chart')}
               className={`whitespace-nowrap shrink-0 cursor-pointer pb-0.5 transition-colors tabular-nums ${
-                stage === 'chart'
-                  ? `text-stone-900 dark:text-white font-semibold border-b-2 ${navBorderClass}`
-                  : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
+                stage === 'chart' ? 'font-semibold border-b-2' : 'opacity-70 hover:opacity-100'
               }`}
+              style={stage === 'chart' ? { borderColor: accentHex } : undefined}
             >
               {config.totalDays} Günlük Çizelge
             </button>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDecoyActive(true)}
+              title="Gizli ekran (Günlük Notlar görünümü)"
+              aria-label="Gizli ekran modunu aç"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-2 text-xs font-semibold text-stone-800 dark:text-zinc-100 bg-white dark:bg-zinc-900 border border-stone-300 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 rounded-md cursor-pointer"
+            >
+              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden lg:inline">Gizli Ekran</span>
+            </button>
             <PWAInstallButton />
             <a
               href="/downloads/kaza-namazi-takip-android.zip"
               download="kaza-namazi-takip-android.zip"
               title="Android APK Flutter kaynak paketini indir (.zip)"
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-800 dark:text-zinc-100 bg-white dark:bg-zinc-900 border border-stone-300 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-2 text-xs font-semibold text-stone-800 dark:text-zinc-100 bg-white dark:bg-zinc-900 border border-stone-300 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Android Paketi (.zip)</span>
+              <span className="hidden sm:inline">Android v3 (.zip)</span>
             </a>
             <button
               type="button"
               onClick={handlePrint}
-              className={`inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-xs font-semibold text-white rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${primaryPrintBtnClass}`}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 text-xs font-semibold text-white rounded-md transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+              style={{ backgroundColor: config.themeMode === 'midnight' ? '#881337' : accentHex }}
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Yazdır / PDF</span>
+              <span className="sm:hidden">Yazdır</span>
+              <span className="hidden sm:inline">Yazdır / PDF</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Stage Switch & Settings Trigger */}
       <div className="no-print lg:hidden max-w-[1440px] w-full mx-auto px-4 pt-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1 bg-stone-200/80 dark:bg-zinc-800 p-1 rounded-md">
           <button
@@ -468,7 +596,6 @@ export default function App() {
         </button>
       </div>
 
-      {/* Main Workspace */}
       <main
         id="top"
         className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 flex flex-col lg:flex-row gap-8 items-start"
@@ -488,18 +615,24 @@ export default function App() {
               metrics={metrics}
               pages={pages}
               fills={fills}
+              markTimestamps={markTimestamps}
+              streakFreezes={streakFreezes}
               summary={summary}
               history={history}
               notes={notes}
               nextIncompleteDay={nextIncompleteDay}
               celebrationMessage={celebrationMessage}
+              backupOverdue={backupOverdue}
               onDismissCelebration={() => setCelebrationMessage(null)}
               onUpdateConfig={handleUpdateConfig}
+              onApplyTemplate={handleApplyTemplate}
+              onToggleStreakFreeze={handleToggleStreakFreeze}
               onToggleBox={handleToggleBox}
               onCompleteNextDay={handleCompleteNextDay}
               onUndo={handleUndo}
               onSaveNote={handleSaveNote}
               onExportBackup={handleExportBackup}
+              onExportCsv={handleExportCsv}
               onImportBackup={handleImportBackup}
               onBackToSample={() => setStage('sample')}
               onPrint={handlePrint}
@@ -507,7 +640,6 @@ export default function App() {
           )}
         </div>
 
-        {/* Desktop Sidebar */}
         <div className="hidden lg:block sticky top-[76px]">
           <ControlSidebar
             config={config}
@@ -521,7 +653,6 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Settings Sheet */}
       {mobileSettingsOpen && (
         <div
           className="no-print fixed inset-0 z-50 lg:hidden flex justify-end bg-stone-900/40 backdrop-blur-[1px]"
@@ -554,17 +685,16 @@ export default function App() {
         </div>
       )}
 
-      {/* Quiet Footer */}
       <footer className="no-print border-t border-stone-300/70 dark:border-zinc-800 py-5 mt-8">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-stone-500 dark:text-zinc-400">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs opacity-70">
           <span>
             Dikey A4 (210 × 297 mm) ·{' '}
             <a
               href="/downloads/kaza-namazi-takip-android.zip"
               download="kaza-namazi-takip-android.zip"
-              className={`underline decoration-stone-400 dark:decoration-zinc-600 underline-offset-2 font-semibold text-stone-700 dark:text-zinc-200 ${footerLinkHover}`}
+              className="underline underline-offset-2 font-semibold"
             >
-              Android APK kaynak paketi (.zip) — Hediye Edisyonu v2
+              Android APK kaynak paketi (.zip) — Nazdar Edisyonu v3
             </a>
           </span>
           <span className="tabular-nums">Sayfa ölçeğini yazdırma penceresinde %100 (Gerçek Boyut) seçiniz</span>

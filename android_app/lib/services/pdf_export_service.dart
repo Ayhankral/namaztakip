@@ -15,6 +15,10 @@ class PdfExportService {
     required int endDay,
     bool includeFilledMarks = false,
     bool includeDedicationCover = true,
+    bool onlyIncompleteDays = false,
+    bool largePrint = false,
+    String? customTitle,
+    String? customDedicationLine,
   }) async {
     final regularData = await rootBundle.load('assets/fonts/PlusJakartaSans-Regular.ttf');
     final boldData = await rootBundle.load('assets/fonts/PlusJakartaSans-Bold.ttf');
@@ -24,25 +28,63 @@ class PdfExportService {
     final boldFont = pw.Font.ttf(boldData);
     final extraBoldFont = pw.Font.ttf(extraBoldData);
 
+    final effectiveTitle = (customTitle ?? '').trim().isNotEmpty
+        ? customTitle!.trim()
+        : 'Kaza Namazı Takip Çizelgesi';
+    final effectiveDedication = (customDedicationLine ?? '').trim().isNotEmpty
+        ? customDedicationLine!.trim()
+        : (settings.dedicationMessage.trim().isEmpty
+            ? 'Nazdar için hazırlandı. Her adımında yanında olmak dileğiyle, Allah kabul etsin.'
+            : settings.dedicationMessage.trim());
+
+    final accentPdf = PdfColor.fromInt(settings.customAccentHex ?? 0xFF881337);
+
     final doc = pw.Document(
-      title: 'Kaza Namazı Takip Çizelgesi ($startDay-$endDay)',
+      title: '$effectiveTitle ($startDay-$endDay)',
       author: settings.ownerName.isEmpty ? 'Kaza Namazı Takip' : settings.ownerName,
     );
 
     final prayers = PrayerType.activePrayers(includeVitir: settings.includeVitir);
     final safeStart = startDay < 1 ? 1 : startDay;
     final safeEnd = endDay < safeStart ? safeStart : endDay;
-    final totalDays = safeEnd - safeStart + 1;
-
-    const int columnsPerPage = 3;
-    final int daysPerColumn = settings.includeVitir ? 5 : 6;
-    final int daysPerPage = columnsPerPage * daysPerColumn;
-    final int totalPages = (totalDays / daysPerPage).ceil();
 
     final summary = CalculationService.calculateSummary(
       settings: settings,
       marks: marks,
     );
+
+    final List<int> dayNumbers = [];
+    for (int d = safeStart; d <= safeEnd; d += 1) {
+      if (onlyIncompleteDays) {
+        final requiredSlots = CalculationService.slotsRequiredForDay(
+          dayNumber: d,
+          settings: settings,
+        );
+        int filled = 0;
+        for (final prayer in prayers) {
+          for (int s = 0; s < requiredSlots; s += 1) {
+            if (marks.containsKey(PrayerMark.composeKey(d, prayer, s))) {
+              filled += 1;
+            }
+          }
+        }
+        if (filled >= requiredSlots * prayers.length) {
+          continue;
+        }
+      }
+      dayNumbers.add(d);
+    }
+
+    if (dayNumbers.isEmpty) {
+      dayNumbers.add(safeStart);
+    }
+
+    const int columnsPerPage = 3;
+    final int daysPerColumn = largePrint
+        ? (settings.includeVitir ? 4 : 5)
+        : (settings.includeVitir ? 5 : 6);
+    final int daysPerPage = columnsPerPage * daysPerColumn;
+    final int totalPages = (dayNumbers.length / daysPerPage).ceil();
 
     if (includeDedicationCover) {
       doc.addPage(
@@ -52,7 +94,7 @@ class PdfExportService {
           theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
           build: (_) => pw.Container(
             decoration: pw.BoxDecoration(
-              border: pw.Border.all(color: PdfColor.fromInt(0xFF881337), width: 1.4),
+              border: pw.Border.all(color: accentPdf, width: 1.5),
             ),
             padding: const pw.EdgeInsets.all(28),
             child: pw.Column(
@@ -60,12 +102,12 @@ class PdfExportService {
               crossAxisAlignment: pw.CrossAxisAlignment.center,
               children: [
                 pw.Text(
-                  'Kaza Namazı Takip Defteri',
+                  effectiveTitle,
                   textAlign: pw.TextAlign.center,
                   style: pw.TextStyle(
                     font: extraBoldFont,
-                    fontSize: 26,
-                    color: PdfColor.fromInt(0xFF881337),
+                    fontSize: 25,
+                    color: accentPdf,
                   ),
                 ),
                 pw.SizedBox(height: 10),
@@ -83,9 +125,7 @@ class PdfExportService {
                 ),
                 pw.SizedBox(height: 22),
                 pw.Text(
-                  settings.dedicationMessage.trim().isEmpty
-                      ? 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.'
-                      : settings.dedicationMessage.trim(),
+                  effectiveDedication,
                   textAlign: pw.TextAlign.center,
                   style: pw.TextStyle(font: regularFont, fontSize: 13, height: 1.6),
                 ),
@@ -96,7 +136,7 @@ class PdfExportService {
                     style: pw.TextStyle(
                       font: boldFont,
                       fontSize: 12,
-                      color: PdfColor.fromInt(0xFF881337),
+                      color: accentPdf,
                     ),
                   ),
                 ],
@@ -110,6 +150,13 @@ class PdfExportService {
                   'Günde ${summary.dailyTarget} kaza · ${summary.fullTrackingDays} tam gün${summary.remainderDebtDays > 0 ? " + ${summary.remainderDebtDays} gün küsurat" : ""}',
                   style: pw.TextStyle(font: regularFont, fontSize: 10),
                 ),
+                if (onlyIncompleteDays) ...[
+                  pw.SizedBox(height: 8),
+                  pw.Text(
+                    'Sadece eksik günler listelenmiştir (${dayNumbers.length} gün).',
+                    style: pw.TextStyle(font: boldFont, fontSize: 9.5, color: accentPdf),
+                  ),
+                ],
               ],
             ),
           ),
@@ -118,17 +165,17 @@ class PdfExportService {
     }
 
     for (int pageIndex = 0; pageIndex < totalPages; pageIndex += 1) {
-      final pageStart = safeStart + pageIndex * daysPerPage;
-      final pageEnd = (pageStart + daysPerPage - 1).clamp(safeStart, safeEnd);
+      final sliceStart = pageIndex * daysPerPage;
+      final sliceEnd = (sliceStart + daysPerPage).clamp(0, dayNumbers.length);
+      final pageDays = dayNumbers.sublist(sliceStart, sliceEnd);
+      final firstLabel = pageDays.first;
+      final lastLabel = pageDays.last;
 
       doc.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(10 * PdfPageFormat.mm),
-          theme: pw.ThemeData.withFont(
-            base: regularFont,
-            bold: boldFont,
-          ),
+          theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
           build: (context) {
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -148,7 +195,7 @@ class PdfExportService {
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
                           pw.Text(
-                            'Kaza Namazı Takip Çizelgesi',
+                            effectiveTitle,
                             style: pw.TextStyle(
                               font: extraBoldFont,
                               fontSize: pageIndex == 0 ? 14 : 10,
@@ -158,14 +205,16 @@ class PdfExportService {
                             pw.Padding(
                               padding: const pw.EdgeInsets.only(top: 2),
                               child: pw.Text(
-                                'Toplam Borç: ${summary.totalDebtDays} gün · Günlük ${summary.dailyTarget} kaza = ${summary.fullTrackingDays} tam gün${summary.remainderDebtDays > 0 ? " + ${summary.remainderDebtDays} gün" : ""}',
+                                onlyIncompleteDays
+                                    ? 'Sadece Eksik Günler · Toplam ${dayNumbers.length} gün · Günde ${summary.dailyTarget} kaza'
+                                    : 'Toplam Borç: ${summary.totalDebtDays} gün · Günlük ${summary.dailyTarget} kaza = ${summary.fullTrackingDays} tam gün${summary.remainderDebtDays > 0 ? " + ${summary.remainderDebtDays} gün" : ""}',
                                 style: pw.TextStyle(font: regularFont, fontSize: 7.5),
                               ),
                             ),
                         ],
                       ),
                       pw.Text(
-                        'Gün $pageStart–$pageEnd · Sayfa ${pageIndex + 1}/$totalPages',
+                        'Gün $firstLabel–$lastLabel · Sayfa ${pageIndex + 1}/$totalPages',
                         style: pw.TextStyle(font: boldFont, fontSize: 8),
                       ),
                     ],
@@ -183,24 +232,29 @@ class PdfExportService {
                           ),
                           child: pw.Column(
                             children: List.generate(daysPerColumn, (rowIdx) {
-                              final dayNumber = pageStart + colIdx * daysPerColumn + rowIdx;
-                              if (dayNumber > pageEnd) {
+                              final itemIndex = colIdx * daysPerColumn + rowIdx;
+                              if (itemIndex >= pageDays.length) {
                                 return pw.SizedBox.shrink();
                               }
+                              final dayNumber = pageDays[itemIndex];
 
                               final requiredSlots = CalculationService.slotsRequiredForDay(
                                 dayNumber: dayNumber,
                                 settings: settings,
                               );
 
+                              final boxSizeMm = largePrint ? 5.6 : 4.8;
+                              final fontLabel = largePrint ? 9.6 : 8.6;
+                              final fontTitle = largePrint ? 10.4 : 9.2;
+
                               return pw.Container(
                                 margin: const pw.EdgeInsets.only(bottom: 6),
-                                padding: const pw.EdgeInsets.symmetric(
+                                padding: pw.EdgeInsets.symmetric(
                                   horizontal: 7,
-                                  vertical: 5,
+                                  vertical: largePrint ? 6 : 5,
                                 ),
                                 decoration: pw.BoxDecoration(
-                                  border: pw.Border.all(color: PdfColors.black, width: 0.9),
+                                  border: pw.Border.all(color: PdfColors.black, width: 1.0),
                                 ),
                                 child: pw.Column(
                                   crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -220,7 +274,7 @@ class PdfExportService {
                                         'Gün $dayNumber',
                                         style: pw.TextStyle(
                                           font: extraBoldFont,
-                                          fontSize: 9.2,
+                                          fontSize: fontTitle,
                                         ),
                                       ),
                                     ),
@@ -234,7 +288,7 @@ class PdfExportService {
                                               '${prayer.label}:',
                                               style: pw.TextStyle(
                                                 font: boldFont,
-                                                fontSize: 8.6,
+                                                fontSize: fontLabel,
                                               ),
                                             ),
                                             pw.Row(
@@ -250,8 +304,8 @@ class PdfExportService {
                                                     : PdfColors.white;
 
                                                 return pw.Container(
-                                                  width: 4.8 * PdfPageFormat.mm,
-                                                  height: 4.8 * PdfPageFormat.mm,
+                                                  width: boxSizeMm * PdfPageFormat.mm,
+                                                  height: boxSizeMm * PdfPageFormat.mm,
                                                   margin: pw.EdgeInsets.only(
                                                     left: slotIdx == 0 ? 0 : 2.1 * PdfPageFormat.mm,
                                                   ),
@@ -259,7 +313,7 @@ class PdfExportService {
                                                     color: fillColor,
                                                     border: pw.Border.all(
                                                       color: PdfColors.black,
-                                                      width: 1.2,
+                                                      width: 1.25,
                                                     ),
                                                   ),
                                                 );
@@ -290,7 +344,9 @@ class PdfExportService {
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
                       pw.Text(
-                        'Her kutucuk 1 vakit kaza namazını temsil eder · Boyayarak takip edebilirsiniz',
+                        effectiveDedication.length > 70
+                            ? '${effectiveDedication.substring(0, 70)}…'
+                            : effectiveDedication,
                         style: pw.TextStyle(font: regularFont, fontSize: 6.8),
                       ),
                       pw.Text(
