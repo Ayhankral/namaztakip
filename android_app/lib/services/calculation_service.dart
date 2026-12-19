@@ -3,14 +3,25 @@ import '../models/kaza_models.dart';
 class CalculationService {
   const CalculationService._();
 
+  static const List<String> _weekdayShortTr = [
+    'Pzt',
+    'Sal',
+    'Çar',
+    'Per',
+    'Cum',
+    'Cmt',
+    'Paz',
+  ];
+
   /// Computes complete debt statistics dynamically.
-  /// Example: 1883 debt days at 3/day => 627 full days + 2 remainder debt days => 628 tracking days.
+  /// Example: 2000 debt days at 3/day => 666 full days + 2 remainder debt days => 667 tracking days.
   static DebtSummary calculateSummary({
     required DebtSettings settings,
     required Map<String, PrayerMark> marks,
     DateTime? now,
   }) {
     final referenceNow = now ?? DateTime.now();
+    final today = DateTime(referenceNow.year, referenceNow.month, referenceNow.day);
     final totalDebtDays = settings.totalDebtDays < 1 ? 1 : settings.totalDebtDays;
     final dailyTarget = settings.dailyTarget < 1 ? 1 : settings.dailyTarget;
     final prayersPerDay = settings.prayersPerDay;
@@ -18,25 +29,29 @@ class CalculationService {
     final fullTrackingDays = totalDebtDays ~/ dailyTarget;
     final remainderDebtDays = totalDebtDays % dailyTarget;
     final totalTrackingDays = fullTrackingDays + (remainderDebtDays > 0 ? 1 : 0);
-
     final totalPrayerDebt = totalDebtDays * prayersPerDay;
 
-    final activePrayerIds = PrayerType.activePrayers(
+    final activePrayers = PrayerType.activePrayers(
       includeVitir: settings.includeVitir,
-    ).map((p) => p.id).toSet();
+    );
+    final activePrayerIds = activePrayers.map((p) => p.id).toSet();
 
     int completedPrayerCount = 0;
     final Map<int, int> perDayCount = {};
-    final Set<DateTime> activeCalendarDays = {};
+    final Map<String, int> perPrayerCount = {};
+    final Map<DateTime, int> perCalendarDayCount = {};
 
     for (final mark in marks.values) {
       if (!activePrayerIds.contains(mark.prayer.id)) continue;
       if (mark.dayNumber < 1 || mark.dayNumber > totalTrackingDays) continue;
+
       completedPrayerCount += 1;
       perDayCount[mark.dayNumber] = (perDayCount[mark.dayNumber] ?? 0) + 1;
+      perPrayerCount[mark.prayer.id] = (perPrayerCount[mark.prayer.id] ?? 0) + 1;
 
       final dt = DateTime.fromMillisecondsSinceEpoch(mark.markedAtEpochMs);
-      activeCalendarDays.add(DateTime(dt.year, dt.month, dt.day));
+      final normalized = DateTime(dt.year, dt.month, dt.day);
+      perCalendarDayCount[normalized] = (perCalendarDayCount[normalized] ?? 0) + 1;
     }
 
     int completedTrackingDays = 0;
@@ -61,62 +76,75 @@ class CalculationService {
         ? 0.0
         : (completedPrayerCount / totalPrayerDebt * 100).clamp(0.0, 100.0);
 
-    final streaks = _computeStreaks(activeCalendarDays, referenceNow);
+    final streaks = _computeStreaks(perCalendarDayCount.keys.toSet(), referenceNow);
 
-    final sevenDaysAgo = DateTime(
-      referenceNow.year,
-      referenceNow.month,
-      referenceNow.day,
-    ).subtract(const Duration(days: 6));
-
+    final last7Days = <DailyActivityPoint>[];
     int last7DaysPrayers = 0;
-    for (final mark in marks.values) {
-      if (!activePrayerIds.contains(mark.prayer.id)) continue;
-      final dt = DateTime.fromMillisecondsSinceEpoch(mark.markedAtEpochMs);
-      final normalized = DateTime(dt.year, dt.month, dt.day);
-      if (!normalized.isBefore(sevenDaysAgo)) {
-        last7DaysPrayers += 1;
-      }
+    for (int offset = 6; offset >= 0; offset -= 1) {
+      final dayDate = today.subtract(Duration(days: offset));
+      final count = perCalendarDayCount[dayDate] ?? 0;
+      last7DaysPrayers += count;
+      final label = offset == 0 ? 'Bug' : _weekdayShortTr[dayDate.weekday - 1];
+      last7Days.add(
+        DailyActivityPoint(date: dayDate, shortLabel: label, count: count),
+      );
     }
 
+    final todayPrayersCount = perCalendarDayCount[today] ?? 0;
     final expectedPrayersPerDay = dailyTarget * prayersPerDay;
     final dailyVelocity = last7DaysPrayers / 7.0;
     final weeklyVelocity = last7DaysPrayers.toDouble();
 
     DateTime? estimatedFinishDate;
     if (remainingPrayerCount == 0) {
-      estimatedFinishDate = DateTime(
-        referenceNow.year,
-        referenceNow.month,
-        referenceNow.day,
-      );
+      estimatedFinishDate = today;
     } else {
-      final pace = dailyVelocity >= 1 ? dailyVelocity : expectedPrayersPerDay.toDouble();
+      final activeDaysInLast7 = last7Days.where((d) => d.count > 0).length;
+      final pace = activeDaysInLast7 >= 3 && dailyVelocity >= 1
+          ? dailyVelocity
+          : expectedPrayersPerDay.toDouble();
       final daysNeeded = (remainingPrayerCount / pace).ceil();
-      estimatedFinishDate = DateTime(
-        referenceNow.year,
-        referenceNow.month,
-        referenceNow.day,
-      ).add(Duration(days: daysNeeded));
+      estimatedFinishDate = today.add(Duration(days: daysNeeded));
     }
 
-    final milestones = <MilestoneProgress>[
-      MilestoneProgress(
-        targetDays: 200,
-        label: '1. Aşama (200 Gün)',
-        completedDays: completedTrackingDays,
-      ),
-      MilestoneProgress(
-        targetDays: 300,
-        label: 'Ara Hedef (300 Gün)',
-        completedDays: completedTrackingDays,
-      ),
-      MilestoneProgress(
-        targetDays: totalTrackingDays,
-        label: 'Tüm Borç ($totalTrackingDays Gün)',
-        completedDays: completedTrackingDays,
-      ),
+    final rawMilestones = <int>[
+      50,
+      100,
+      200,
+      300,
+      500,
+      totalTrackingDays,
     ];
+    final uniqueTargets = rawMilestones.where((t) => t > 0 && t <= totalTrackingDays).toSet().toList()
+      ..sort();
+
+    final milestones = uniqueTargets.map((target) {
+      final String label;
+      if (target == totalTrackingDays) {
+        label = 'Tüm Borç ($totalTrackingDays Gün)';
+      } else if (target == 200) {
+        label = '1. Büyük Aşama (200 Gün)';
+      } else if (target == 50) {
+        label = 'İlk Adım (50 Gün)';
+      } else {
+        label = 'Ara Hedef ($target Gün)';
+      }
+      return MilestoneProgress(
+        targetDays: target,
+        label: label,
+        completedDays: completedTrackingDays,
+      );
+    }).toList();
+
+    final prayerBreakdown = activePrayers
+        .map(
+          (prayer) => PrayerBreakdown(
+            prayer: prayer,
+            completed: perPrayerCount[prayer.id] ?? 0,
+            total: totalDebtDays,
+          ),
+        )
+        .toList();
 
     return DebtSummary(
       totalDebtDays: totalDebtDays,
@@ -137,10 +165,13 @@ class CalculationService {
       weeklyVelocity: weeklyVelocity,
       estimatedFinishDate: estimatedFinishDate,
       milestones: milestones,
+      prayerBreakdown: prayerBreakdown,
+      last7Days: last7Days,
+      todayPrayersCount: todayPrayersCount,
     );
   }
 
-  /// On the final remainder day (e.g. day 628 when 1883 % 3 == 2), only 2 boxes are required.
+  /// On the final remainder day (e.g. day 667 when 2000 % 3 == 2), only 2 boxes are required.
   static int slotsRequiredForDay({
     required int dayNumber,
     required DebtSettings settings,

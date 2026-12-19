@@ -15,7 +15,7 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={() => void install()}
-        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#14532D] dark:text-emerald-300 bg-white dark:bg-zinc-900 border border-[#14532D]/40 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#881337] dark:text-rose-300 bg-white dark:bg-zinc-900 border border-[#881337]/40 dark:border-rose-700 hover:bg-rose-50 dark:hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
       >
         <Download className="w-3.5 h-3.5" aria-hidden="true" />
         <span className="hidden sm:inline">Telefona Kur</span>

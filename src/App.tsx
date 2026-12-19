@@ -23,7 +23,7 @@ import { ChartStageView } from './components/ChartStageView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
-const CONFIG_STORAGE_KEY = 'kaza_cizelgesi_config_v1';
+const CONFIG_STORAGE_KEY = 'kaza_cizelgesi_config_v2';
 const FILLS_STORAGE_KEY = 'kaza_cizelgesi_fills_v1';
 const TIMESTAMPS_STORAGE_KEY = 'kaza_cizelgesi_timestamps_v1';
 const NOTES_STORAGE_KEY = 'kaza_cizelgesi_notes_v1';
@@ -70,6 +70,7 @@ export default function App() {
   );
   const [stage, setStage] = useState<'sample' | 'chart'>(loadInitialStage);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [celebrationMessage, setCelebrationMessage] = useState<string | null>(null);
 
   // Sync Tailwind v4 class-based dark mode and accessibility text size
   useEffect(() => {
@@ -235,7 +236,15 @@ export default function App() {
     }
 
     if (changes.length > 0) {
+      const prevCompleted = summary.completedTrackingDays;
+      const newCompleted = prevCompleted + 1;
       applyChanges(`Gün ${day} · ${changes.length} vakit toplu tamamlandı`, changes);
+      const hitMilestone = summary.milestones.find((m) => !m.reached && newCompleted >= m.targetDays);
+      if (hitMilestone) {
+        setCelebrationMessage(`Tebrikler! ${hitMilestone.label} durağına ulaştın. Allah kabul etsin.`);
+      } else {
+        setCelebrationMessage(`Harika gidiyorsun! Gün ${day} tamamlandı. Her adım çok değerli.`);
+      }
     }
   };
 
@@ -325,19 +334,37 @@ export default function App() {
     }
   };
 
+  const isRose = config.themeMode === 'rose';
+
   const canvasClass =
     config.themeMode === 'dark'
       ? 'bg-zinc-950 text-zinc-100'
       : config.themeMode === 'light'
         ? 'bg-stone-50 text-stone-900'
-        : 'bg-[#f2efe9] text-stone-900';
+        : isRose
+          ? 'bg-[#FAF5F4] text-stone-900'
+          : 'bg-[#f2efe9] text-stone-900';
 
   const headerBgClass =
     config.themeMode === 'dark'
       ? 'bg-zinc-950/95 border-zinc-800'
       : config.themeMode === 'light'
         ? 'bg-stone-50/95 border-stone-200'
-        : 'bg-[#f2efe9]/95 border-stone-300/80';
+        : isRose
+          ? 'bg-[#FAF5F4]/95 border-[#E7D8D6]'
+          : 'bg-[#f2efe9]/95 border-stone-300/80';
+
+  const navBorderClass = isRose
+    ? 'border-[#881337] dark:border-rose-400'
+    : 'border-[#14532D] dark:border-emerald-400';
+
+  const primaryPrintBtnClass = isRose
+    ? 'bg-[#881337] hover:bg-[#70102D] focus-visible:outline-[#881337]'
+    : 'bg-[#14532D] hover:bg-[#114424] focus-visible:outline-[#14532D]';
+
+  const footerLinkHover = isRose
+    ? 'hover:text-[#881337] dark:hover:text-rose-300'
+    : 'hover:text-[#14532D] dark:hover:text-emerald-400';
 
   return (
     <div className={`min-h-screen flex flex-col transition-colors duration-150 ${canvasClass}`}>
@@ -362,7 +389,7 @@ export default function App() {
               onClick={() => setStage('sample')}
               className={`whitespace-nowrap shrink-0 cursor-pointer pb-0.5 transition-colors ${
                 stage === 'sample'
-                  ? 'text-stone-900 dark:text-white font-semibold border-b-2 border-[#14532D] dark:border-emerald-400'
+                  ? `text-stone-900 dark:text-white font-semibold border-b-2 ${navBorderClass}`
                   : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
               }`}
             >
@@ -373,7 +400,7 @@ export default function App() {
               onClick={() => setStage('chart')}
               className={`whitespace-nowrap shrink-0 cursor-pointer pb-0.5 transition-colors tabular-nums ${
                 stage === 'chart'
-                  ? 'text-stone-900 dark:text-white font-semibold border-b-2 border-[#14532D] dark:border-emerald-400'
+                  ? `text-stone-900 dark:text-white font-semibold border-b-2 ${navBorderClass}`
                   : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-white'
               }`}
             >
@@ -395,7 +422,7 @@ export default function App() {
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#114424] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14532D]"
+              className={`inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-xs font-semibold text-white rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${primaryPrintBtnClass}`}
             >
               <Printer className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Yazdır / PDF</span>
@@ -465,6 +492,8 @@ export default function App() {
               history={history}
               notes={notes}
               nextIncompleteDay={nextIncompleteDay}
+              celebrationMessage={celebrationMessage}
+              onDismissCelebration={() => setCelebrationMessage(null)}
               onUpdateConfig={handleUpdateConfig}
               onToggleBox={handleToggleBox}
               onCompleteNextDay={handleCompleteNextDay}
@@ -533,9 +562,9 @@ export default function App() {
             <a
               href="/downloads/kaza-namazi-takip-android.zip"
               download="kaza-namazi-takip-android.zip"
-              className="underline decoration-stone-400 dark:decoration-zinc-600 underline-offset-2 font-semibold text-stone-700 dark:text-zinc-200 hover:text-[#14532D] dark:hover:text-emerald-400"
+              className={`underline decoration-stone-400 dark:decoration-zinc-600 underline-offset-2 font-semibold text-stone-700 dark:text-zinc-200 ${footerLinkHover}`}
             >
-              Android APK kaynak paketi (.zip) — fontlar dahil
+              Android APK kaynak paketi (.zip) — Hediye Edisyonu v2
             </a>
           </span>
           <span className="tabular-nums">Sayfa ölçeğini yazdırma penceresinde %100 (Gerçek Boyut) seçiniz</span>

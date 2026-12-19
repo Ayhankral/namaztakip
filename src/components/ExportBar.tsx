@@ -59,12 +59,18 @@ export function ExportBar({ config, fills, onPrint }: ExportBarProps) {
     flashNotice('Tablo (.csv) dosyası indirildi');
   };
 
+  const isRose = config.themeMode === 'rose';
+  const primaryBtn = isRose
+    ? 'bg-[#881337] hover:bg-[#70102D] focus-visible:outline-[#881337]'
+    : 'bg-[#14532D] hover:bg-[#114424] focus-visible:outline-[#14532D]';
+  const noticeColor = isRose ? 'text-[#881337] dark:text-rose-300' : 'text-[#14532D] dark:text-emerald-400';
+
   return (
     <div className="flex flex-wrap items-center gap-2 no-print">
       <button
         type="button"
         onClick={onPrint}
-        className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#114424] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14532D]"
+        className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${primaryBtn}`}
       >
         <Printer className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Yazdır / PDF Kaydet</span>
@@ -73,16 +79,16 @@ export function ExportBar({ config, fills, onPrint }: ExportBarProps) {
       <button
         type="button"
         onClick={handleDownloadHtml}
-        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-800 bg-white border border-stone-300 hover:bg-stone-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14532D]"
+        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-800 dark:text-zinc-100 bg-white dark:bg-zinc-900 border border-stone-300 dark:border-zinc-700 hover:bg-stone-50 dark:hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#881337]"
       >
         <Download className="w-3.5 h-3.5" aria-hidden="true" />
-        <span>HTML İndir</span>
+        <span>HTML İndir (Kapaklı)</span>
       </button>
 
       <button
         type="button"
         onClick={handleDownloadWord}
-        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-800 bg-white border border-stone-300 hover:bg-stone-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14532D]"
+        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-800 dark:text-zinc-100 bg-white dark:bg-zinc-900 border border-stone-300 dark:border-zinc-700 hover:bg-stone-50 dark:hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#881337]"
       >
         <FileText className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Word (.doc)</span>
@@ -91,7 +97,7 @@ export function ExportBar({ config, fills, onPrint }: ExportBarProps) {
       <button
         type="button"
         onClick={handleDownloadCsv}
-        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-800 bg-white border border-stone-300 hover:bg-stone-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14532D]"
+        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-stone-800 dark:text-zinc-100 bg-white dark:bg-zinc-900 border border-stone-300 dark:border-zinc-700 hover:bg-stone-50 dark:hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#881337]"
       >
         <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Tablo (.csv)</span>
@@ -101,7 +107,7 @@ export function ExportBar({ config, fills, onPrint }: ExportBarProps) {
         <span
           role="status"
           aria-live="polite"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14532D] pl-2 whitespace-nowrap"
+          className={`inline-flex items-center gap-1.5 text-xs font-semibold pl-2 whitespace-nowrap ${noticeColor}`}
         >
           <Check className="w-3.5 h-3.5" aria-hidden="true" />
           {recentExport}

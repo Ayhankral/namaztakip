@@ -160,3 +160,23 @@ test('standalone HTML, Word DOC, and CSV exporters include all 200 days and Turk
   assert.equal(lines.length, 1 + 200 * 5);
   assert.ok(lines[lines.length - 1].startsWith('Gün 200;Yatsı;'));
 });
+
+test('2000-day Gift Edition supports full 2000-day range and framed HTML dedication cover', () => {
+  const config = {
+    ...DEFAULT_CONFIG,
+    ownerName: 'Sevgilim',
+    senderName: 'Ayhan',
+    dedicationMessage: 'Allah kabul etsin.',
+    totalDays: 2000,
+    totalDebtDays: 2000,
+  };
+  const pages = buildPages(config);
+  assert.equal(pages[0].startDay, 1);
+  assert.equal(pages[pages.length - 1].endDay, 2000);
+
+  const html = generateStandaloneHtml({ ...config, totalDays: 30 });
+  assert.ok(html.includes('dedication-cover'));
+  assert.ok(html.includes('Sevgilim için'));
+  assert.ok(html.includes('Ayhan'));
+  assert.ok(html.includes('Allah kabul etsin.'));
+});

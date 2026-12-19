@@ -10,16 +10,82 @@ import '../services/notification_service.dart';
 import '../services/pdf_export_service.dart';
 import '../services/security_service.dart';
 import '../state/kaza_controller.dart';
+import '../theme/app_theme.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  Future<void> _exportPdf(BuildContext context, KazaController controller) async {
-    final startCtrl = TextEditingController(text: '1');
-    final endCtrl = TextEditingController(
-      text: controller.settings.phaseGoalDays.toString(),
+  Future<void> _editDedication(BuildContext context, KazaController controller) async {
+    final settings = controller.settings;
+    final ownerCtrl = TextEditingController(text: settings.ownerName);
+    final senderCtrl = TextEditingController(text: settings.senderName);
+    final msgCtrl = TextEditingController(text: settings.dedicationMessage);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hediye & İthaf Bilgileri'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: ownerCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Kimin İçin (İsim)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: senderCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Gönderen (İsim)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: msgCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Özel İthaf Notu',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
     );
+
+    if (saved == true) {
+      await controller.updateSettings(
+        settings.copyWith(
+          ownerName: ownerCtrl.text.trim(),
+          senderName: senderCtrl.text.trim(),
+          dedicationMessage: msgCtrl.text.trim(),
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportPdf(BuildContext context, KazaController controller) async {
+    final totalDays = controller.summary.totalTrackingDays;
+    final startCtrl = TextEditingController(text: '1');
+    final endCtrl = TextEditingController(text: totalDays.toString());
     bool includeFilled = false;
+    bool includeCover = true;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -41,12 +107,18 @@ class SettingsScreen extends StatelessWidget {
               TextField(
                 controller: endCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Bitiş Günü (ör. 200)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: 'Bitiş Günü (tümü: $totalDays)',
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 6),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Hediye ithaf kapak sayfası ekle'),
+                value: includeCover,
+                onChanged: (v) => setState(() => includeCover = v ?? true),
+              ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Boyalı kutuları da PDF\'e aktar'),
@@ -71,7 +143,7 @@ class SettingsScreen extends StatelessWidget {
 
     if (confirmed != true) return;
     final startDay = int.tryParse(startCtrl.text.trim()) ?? 1;
-    final endDay = int.tryParse(endCtrl.text.trim()) ?? 200;
+    final endDay = int.tryParse(endCtrl.text.trim()) ?? totalDays;
 
     final bytes = await PdfExportService.buildPortraitA4Pdf(
       settings: controller.settings,
@@ -79,6 +151,7 @@ class SettingsScreen extends StatelessWidget {
       startDay: startDay,
       endDay: endDay,
       includeFilledMarks: includeFilled,
+      includeDedicationCover: includeCover,
     );
 
     await Printing.layoutPdf(
@@ -117,7 +190,7 @@ class SettingsScreen extends StatelessWidget {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('4 Haneli PIN Belirle'),
+        title: const Text('PIN Belirle (4–6 Hane)'),
         content: TextField(
           controller: pinCtrl,
           keyboardType: TextInputType.number,
@@ -157,11 +230,12 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<KazaController>();
     final settings = controller.settings;
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Ayarlar ve Dışa Aktarma',
+          'Ayarlar ve Hediye Notu',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
@@ -169,12 +243,31 @@ class SettingsScreen extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           Card(
+            child: ListTile(
+              leading: Icon(Icons.favorite_outline, color: theme.colorScheme.primary),
+              title: Text(
+                settings.ownerName.trim().isEmpty
+                    ? 'Özel İthaf / Hediye Notu Ekle'
+                    : '${settings.ownerName.trim()} için Hediye Notu',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                settings.dedicationMessage,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: () => _editDedication(context, controller),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
             child: Column(
               children: [
                 ListTile(
                   title: const Text('Toplam Borç (Gün)'),
-                  subtitle: Text('${settings.totalDebtDays} gün'),
-                  trailing: const Icon(Icons.edit),
+                  subtitle: Text('${settings.totalDebtDays} gün (${settings.totalDebtDays * settings.prayersPerDay} vakit)'),
+                  trailing: const Icon(Icons.edit_outlined),
                   onTap: () async {
                     final ctrl = TextEditingController(
                       text: settings.totalDebtDays.toString(),
@@ -240,6 +333,58 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Kalem / Boyama Rengi',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: AppTheme.penColors.map((pen) {
+                      final active = settings.activePenColorHex == pen.hex;
+                      return GestureDetector(
+                        onTap: () => controller.updateSettings(
+                          settings.copyWith(activePenColorHex: pen.hex),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: Color(pen.hex),
+                                shape: BoxShape.circle,
+                                border: active
+                                    ? Border.all(color: theme.colorScheme.onSurface, width: 2.5)
+                                    : null,
+                              ),
+                              child: active
+                                  ? const Icon(Icons.check, size: 17, color: Colors.white)
+                                  : null,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              pen.label,
+                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
             child: Column(
               children: [
                 ListTile(
@@ -255,6 +400,14 @@ class SettingsScreen extends StatelessWidget {
                         controller.updateSettings(settings.copyWith(theme: t));
                       }
                     },
+                  ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Günün notu ve duaları göster'),
+                  value: settings.showDailyQuote,
+                  onChanged: (v) => controller.updateSettings(
+                    settings.copyWith(showDailyQuote: v),
                   ),
                 ),
                 const Divider(height: 1),
@@ -295,7 +448,7 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 ListTile(
                   leading: const Icon(Icons.picture_as_pdf_outlined),
-                  title: const Text('Dikey A4 3 Sütunlu PDF Oluştur'),
+                  title: const Text('Dikey A4 PDF Oluştur (Hediye Kapaklı)'),
                   onTap: () => _exportPdf(context, controller),
                 ),
                 const Divider(height: 1),

@@ -135,10 +135,47 @@ function renderHtmlPageHeader(page: PagePlan, config: ChartConfig): string {
     </header>`;
 }
 
+function renderDedicationCoverHtml(config: ChartConfig): string {
+  const hasContent =
+    config.dedicationMessage.trim().length > 0 ||
+    config.ownerName.trim().length > 0 ||
+    config.senderName.trim().length > 0;
+  if (!hasContent) return '';
+
+  const owner = config.ownerName.trim() ? escapeHtml(config.ownerName.trim()) : 'Sevgili Yol Arkadaşım';
+  const message = escapeHtml(config.dedicationMessage.trim());
+  const sender = config.senderName.trim() ? escapeHtml(config.senderName.trim()) : '';
+  const totalDebt = Math.max(1, Math.round(config.totalDebtDays));
+  const dailyTarget = Math.max(1, Math.round(config.dailyTarget));
+  const fullDays = Math.floor(totalDebt / dailyTarget);
+  const rem = totalDebt % dailyTarget;
+  const totalTracking = fullDays + (rem > 0 ? 1 : 0);
+  const prayersPerDay = config.includeVitir ? 6 : 5;
+  const accent = config.themeMode === 'rose' ? '#881337' : '#14532D';
+
+  return `
+      <section class="a4-page dedication-cover" style="border: 0.4mm solid ${accent}; background: #FFFCFB; justify-content: center; align-items: center; text-align: center;">
+        <div class="cover-inner" style="border: 0.25mm solid ${accent}40;">
+          <div class="cover-eyebrow" style="color: ${accent};">Özel Hediye Edisyonu</div>
+          <h1 class="cover-title" style="color: #1C1917;">${escapeHtml(config.title.trim() || 'Kaza Namazı Takip Çizelgesi')}</h1>
+          <div class="cover-rule" style="background: ${accent};"></div>
+          <div class="cover-to" style="color: ${accent};">${owner} için</div>
+          ${message ? `<p class="cover-msg">&ldquo;${message}&rdquo;</p>` : ''}
+          <div class="cover-stats">
+            <div><strong>${totalDebt.toLocaleString('tr-TR')}</strong><span>Toplam Gün Borcu</span></div>
+            <div><strong>${totalTracking.toLocaleString('tr-TR')}</strong><span>Takip Günü (${dailyTarget}/gün)</span></div>
+            <div><strong>${(totalDebt * prayersPerDay).toLocaleString('tr-TR')}</strong><span>Toplam Vakit</span></div>
+          </div>
+          ${sender ? `<div class="cover-sender">Sevgiyle, <strong>${sender}</strong></div>` : ''}
+        </div>
+      </section>`;
+}
+
 export function generateStandaloneHtml(config: ChartConfig, fills: FillMap = {}): string {
   const metrics = computeLayoutMetrics(config);
   const pages = buildPages(config);
   const title = escapeHtml(config.title.trim() || 'Kaza Namazı Takip Çizelgesi');
+  const coverHtml = renderDedicationCoverHtml(config);
 
   const pagesHtml = pages
     .map((page) => {
@@ -167,6 +204,8 @@ export function generateStandaloneHtml(config: ChartConfig, fills: FillMap = {})
       </section>`;
     })
     .join('\n');
+
+  const allPagesHtml = coverHtml ? `${coverHtml}\n${pagesHtml}` : pagesHtml;
 
   return `<!doctype html>
 <html lang="tr">
@@ -260,6 +299,27 @@ export function generateStandaloneHtml(config: ChartConfig, fills: FillMap = {})
       color: #27272a;
       flex-shrink: 0;
     }
+    .dedication-cover { padding: 14mm; }
+    .cover-inner {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 20mm 16mm;
+      gap: 7mm;
+    }
+    .cover-eyebrow { font-size: 9.5pt; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+    .cover-title { font-size: 24pt; font-weight: 800; margin: 0; line-height: 1.2; }
+    .cover-rule { width: 28mm; height: 0.7mm; border-radius: 1mm; }
+    .cover-to { font-size: 16pt; font-weight: 700; }
+    .cover-msg { font-size: 12pt; line-height: 1.65; color: #44403c; font-style: italic; max-width: 125mm; margin: 0; }
+    .cover-stats { display: flex; gap: 10mm; margin-top: 6mm; padding-top: 6mm; border-top: 0.25mm solid #e7d8d6; }
+    .cover-stats > div { display: flex; flex-direction: column; gap: 1mm; }
+    .cover-stats strong { font-size: 15pt; font-weight: 800; font-variant-numeric: tabular-nums; color: #1c1917; }
+    .cover-stats span { font-size: 8pt; color: #78716c; }
+    .cover-sender { font-size: 11pt; color: #44403c; margin-top: 8mm; }
     @media print {
       body { background: #ffffff; padding: 0; }
       .a4-page { margin: 0; box-shadow: none; }
@@ -267,7 +327,7 @@ export function generateStandaloneHtml(config: ChartConfig, fills: FillMap = {})
   </style>
 </head>
 <body>
-${pagesHtml}
+${allPagesHtml}
 </body>
 </html>`;
 }

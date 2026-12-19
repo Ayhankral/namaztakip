@@ -110,21 +110,25 @@ export const BORDER_WEIGHT_MM: Record<BorderWeightId, number> = {
 };
 
 export const PEN_COLORS: readonly PenColorOption[] = [
+  { id: 'burgundy', label: 'Gül Kurusu', hex: '#881337' },
   { id: 'forest', label: 'Zümrüt Yeşili', hex: '#14532D' },
   { id: 'ink', label: 'Siyah Kalem', hex: '#18181B' },
   { id: 'navy', label: 'Lacivert', hex: '#1E3A8A' },
-  { id: 'burgundy', label: 'Bordo', hex: '#881337' },
+  { id: 'plum', label: 'Mürdüm', hex: '#581C87' },
   { id: 'amber', label: 'Kehribar', hex: '#92400E' },
 ];
 
 export const DEFAULT_CONFIG: ChartConfig = {
   title: 'Kaza Namazı Takip Çizelgesi',
   ownerName: '',
+  senderName: '',
+  dedicationMessage: 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.',
+  showDailyQuote: true,
   startDay: 1,
   totalDays: 200,
-  totalDebtDays: 1883,
+  totalDebtDays: 2000,
   dailyTarget: 3,
-  themeMode: 'paper',
+  themeMode: 'rose',
   largeText: false,
   density: 'standard',
   borderWeight: 'bold',
@@ -136,7 +140,7 @@ export const DEFAULT_CONFIG: ChartConfig = {
   showCardBorder: true,
   showColumnGuidesOnSample: true,
   printFilledBoxes: false,
-  activePenColor: '#14532D',
+  activePenColor: '#881337',
 };
 
 export function clampStartDay(value: number): number {
@@ -146,7 +150,7 @@ export function clampStartDay(value: number): number {
 
 export function clampTotalDays(value: number): number {
   if (!Number.isFinite(value)) return 200;
-  return Math.max(1, Math.min(1000, Math.round(value)));
+  return Math.max(1, Math.min(2000, Math.round(value)));
 }
 
 export function getActivePrayers(includeVitir: boolean): PrayerKey[] {

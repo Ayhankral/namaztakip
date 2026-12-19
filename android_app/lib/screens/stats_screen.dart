@@ -11,11 +11,18 @@ class StatsScreen extends StatelessWidget {
     final controller = context.watch<KazaController>();
     final summary = controller.summary;
     final dateFmt = DateFormat('d MMMM yyyy', 'tr_TR');
+    final theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+
+    int maxDaily = 1;
+    for (final p in summary.last7Days) {
+      if (p.count > maxDaily) maxDaily = p.count;
+    }
 
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Hesaplama ve İstatistik',
+          'İlerleme ve İstatistik',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
@@ -24,25 +31,38 @@ class StatsScreen extends StatelessWidget {
         children: [
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Genel Borç Özeti',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      const Text(
+                        'Genel Yolculuk Özeti',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                      ),
+                      Text(
+                        '%${summary.completionPercent.toStringAsFixed(1)}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 22,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
-                  LinearProgressIndicator(
-                    value: summary.completionPercent / 100,
-                    minHeight: 10,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: summary.completionPercent / 100,
+                      minHeight: 10,
+                    ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '%${summary.completionPercent.toStringAsFixed(1)} tamamlandı',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   _StatRow(
                     label: 'Toplam Borç (Gün)',
                     value: '${summary.totalDebtDays} gün',
@@ -50,7 +70,7 @@ class StatsScreen extends StatelessWidget {
                   _StatRow(
                     label: 'Hedef Bölümü (${summary.dailyTarget}/gün)',
                     value:
-                        '${summary.fullTrackingDays} tam gün + ${summary.remainderDebtDays} kalan gün',
+                        '${summary.fullTrackingDays} tam gün${summary.remainderDebtDays > 0 ? " + ${summary.remainderDebtDays} gün küsurat" : ""}',
                   ),
                   _StatRow(
                     label: 'Kalan Takip Günü',
@@ -65,7 +85,7 @@ class StatsScreen extends StatelessWidget {
                     value: '${summary.dailyVelocity.toStringAsFixed(1)} vakit/gün',
                   ),
                   _StatRow(
-                    label: 'Haftalık Hız',
+                    label: 'Haftalık Toplam',
                     value: '${summary.weeklyVelocity.toInt()} vakit/hafta',
                   ),
                   _StatRow(
@@ -82,9 +102,119 @@ class StatsScreen extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Son 7 Gün Aktivitesi',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 112,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: summary.last7Days.map((point) {
+                        final ratio = point.count / maxDaily;
+                        final barHeight = point.count == 0 ? 4.0 : (ratio * 68).clamp(8.0, 68.0);
+                        return Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Text(
+                                point.count == 0 ? '' : '${point.count}',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Container(
+                                height: barHeight,
+                                margin: const EdgeInsets.symmetric(horizontal: 5),
+                                decoration: BoxDecoration(
+                                  color: point.count > 0
+                                      ? theme.colorScheme.primary
+                                      : (isDark
+                                          ? const Color(0xFF27272A)
+                                          : const Color(0xFFE7E5E4)),
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                point.shortLabel,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? Colors.white60 : const Color(0xFF78716C),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Vakit Bazlı İlerleme',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  const SizedBox(height: 12),
+                  ...summary.prayerBreakdown.map((item) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                item.prayer.label,
+                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                              Text(
+                                '${item.completed} / ${item.total}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark ? Colors.white70 : const Color(0xFF57534E),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(5),
+                            child: LinearProgressIndicator(value: item.ratio, minHeight: 7),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
           const Text(
-            'Ara Kilometre Taşları',
+            'Kilometre Taşları',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
           ),
           const SizedBox(height: 8),
@@ -105,12 +235,18 @@ class StatsScreen extends StatelessWidget {
                         ),
                         Text(
                           m.reached ? 'Tamamlandı' : '${m.remainingDays} gün kaldı',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: m.reached ? theme.colorScheme.primary : null,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    LinearProgressIndicator(value: m.ratio, minHeight: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(value: m.ratio, minHeight: 8),
+                    ),
                   ],
                 ),
               ),

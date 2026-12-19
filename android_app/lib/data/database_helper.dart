@@ -8,7 +8,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'kaza_namazi_takip.db';
-  static const int _dbVersion = 1;
+  static const int _dbVersion = 2;
 
   Database? _database;
 
@@ -20,6 +20,7 @@ class DatabaseHelper {
       fullPath,
       version: _dbVersion,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
     return _database!;
   }
@@ -28,20 +29,24 @@ class DatabaseHelper {
     await db.execute('''
       CREATE TABLE settings (
         id INTEGER PRIMARY KEY CHECK (id = 1),
-        total_debt_days INTEGER NOT NULL DEFAULT 1883,
+        total_debt_days INTEGER NOT NULL DEFAULT 2000,
         daily_target INTEGER NOT NULL DEFAULT 3,
         phase_goal_days INTEGER NOT NULL DEFAULT 200,
         include_vitir INTEGER NOT NULL DEFAULT 0,
-        theme TEXT NOT NULL DEFAULT 'paper',
+        theme TEXT NOT NULL DEFAULT 'rose',
         large_text_mode INTEGER NOT NULL DEFAULT 0,
         reminder_mode TEXT NOT NULL DEFAULT 'off',
         daily_reminder_hour INTEGER NOT NULL DEFAULT 21,
         daily_reminder_minute INTEGER NOT NULL DEFAULT 0,
         biometric_enabled INTEGER NOT NULL DEFAULT 0,
         pin_lock_enabled INTEGER NOT NULL DEFAULT 0,
-        active_pen_color INTEGER NOT NULL DEFAULT 4279522093,
+        active_pen_color INTEGER NOT NULL DEFAULT 4287107895,
         start_date_iso TEXT NOT NULL DEFAULT '2026-01-01',
-        owner_name TEXT NOT NULL DEFAULT ''
+        owner_name TEXT NOT NULL DEFAULT '',
+        sender_name TEXT NOT NULL DEFAULT '',
+        dedication_message TEXT NOT NULL DEFAULT 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.',
+        show_daily_quote INTEGER NOT NULL DEFAULT 1,
+        compact_three_col_mobile INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -79,6 +84,23 @@ class DatabaseHelper {
     ''');
 
     await db.insert('settings', const DebtSettings().toMap());
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        "ALTER TABLE settings ADD COLUMN sender_name TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute(
+        "ALTER TABLE settings ADD COLUMN dedication_message TEXT NOT NULL DEFAULT 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.'",
+      );
+      await db.execute(
+        'ALTER TABLE settings ADD COLUMN show_daily_quote INTEGER NOT NULL DEFAULT 1',
+      );
+      await db.execute(
+        'ALTER TABLE settings ADD COLUMN compact_three_col_mobile INTEGER NOT NULL DEFAULT 0',
+      );
+    }
   }
 
   Future<DebtSettings> loadSettings() async {

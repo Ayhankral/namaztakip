@@ -14,6 +14,7 @@ class PdfExportService {
     required int startDay,
     required int endDay,
     bool includeFilledMarks = false,
+    bool includeDedicationCover = true,
   }) async {
     final regularData = await rootBundle.load('assets/fonts/PlusJakartaSans-Regular.ttf');
     final boldData = await rootBundle.load('assets/fonts/PlusJakartaSans-Bold.ttf');
@@ -42,6 +43,79 @@ class PdfExportService {
       settings: settings,
       marks: marks,
     );
+
+    if (includeDedicationCover) {
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24 * PdfPageFormat.mm),
+          theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
+          build: (_) => pw.Container(
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColor.fromInt(0xFF881337), width: 1.4),
+            ),
+            padding: const pw.EdgeInsets.all(28),
+            child: pw.Column(
+              mainAxisAlignment: pw.MainAxisAlignment.center,
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
+              children: [
+                pw.Text(
+                  'Kaza Namazı Takip Defteri',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(
+                    font: extraBoldFont,
+                    fontSize: 26,
+                    color: PdfColor.fromInt(0xFF881337),
+                  ),
+                ),
+                pw.SizedBox(height: 10),
+                if (settings.ownerName.trim().isNotEmpty)
+                  pw.Text(
+                    '${settings.ownerName.trim()} İçin Özel Hazırlandı',
+                    textAlign: pw.TextAlign.center,
+                    style: pw.TextStyle(font: boldFont, fontSize: 15),
+                  ),
+                pw.SizedBox(height: 22),
+                pw.Container(
+                  width: 140,
+                  height: 1.2,
+                  color: PdfColor.fromInt(0xFFD6D3D1),
+                ),
+                pw.SizedBox(height: 22),
+                pw.Text(
+                  settings.dedicationMessage.trim().isEmpty
+                      ? 'Her adımında yanında olmak dileğiyle. Allah kabul etsin.'
+                      : settings.dedicationMessage.trim(),
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(font: regularFont, fontSize: 13, height: 1.6),
+                ),
+                if (settings.senderName.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 16),
+                  pw.Text(
+                    '— ${settings.senderName.trim()}',
+                    style: pw.TextStyle(
+                      font: boldFont,
+                      fontSize: 12,
+                      color: PdfColor.fromInt(0xFF881337),
+                    ),
+                  ),
+                ],
+                pw.SizedBox(height: 36),
+                pw.Text(
+                  'Toplam Borç: ${summary.totalDebtDays} gün (${summary.totalPrayerDebt} vakit)',
+                  style: pw.TextStyle(font: boldFont, fontSize: 11),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  'Günde ${summary.dailyTarget} kaza · ${summary.fullTrackingDays} tam gün${summary.remainderDebtDays > 0 ? " + ${summary.remainderDebtDays} gün küsurat" : ""}',
+                  style: pw.TextStyle(font: regularFont, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     for (int pageIndex = 0; pageIndex < totalPages; pageIndex += 1) {
       final pageStart = safeStart + pageIndex * daysPerPage;

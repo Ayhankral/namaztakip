@@ -10,7 +10,7 @@ export type DayLabelFormat = 'gun-n' | 'n-gun' | 'n-gun-eq';
 
 export type FlowOrder = 'column' | 'row';
 
-export type AppThemeMode = 'paper' | 'light' | 'dark';
+export type AppThemeMode = 'rose' | 'paper' | 'light' | 'dark';
 
 export interface HistoryChange {
   key: string;
@@ -36,6 +36,9 @@ export interface PenColorOption {
 export interface ChartConfig {
   title: string;
   ownerName: string;
+  senderName: string;
+  dedicationMessage: string;
+  showDailyQuote: boolean;
   startDay: number;
   totalDays: number;
   totalDebtDays: number;

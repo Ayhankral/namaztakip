@@ -16,6 +16,8 @@ interface ChartStageViewProps {
   history: HistoryRecord[];
   notes: Record<number, string>;
   nextIncompleteDay: number;
+  celebrationMessage: string | null;
+  onDismissCelebration: () => void;
   onUpdateConfig: (patch: Partial<ChartConfig>) => void;
   onToggleBox: (day: number, prayer: PrayerKey, boxIndex: number) => void;
   onCompleteNextDay: () => void;
@@ -26,6 +28,8 @@ interface ChartStageViewProps {
   onBackToSample: () => void;
   onPrint: () => void;
 }
+
+const ALL_MODE_BATCH_SIZE = 12;
 
 function useIsMobileViewport(): boolean {
   const [isMobile, setIsMobile] = useState<boolean>(() =>
@@ -52,6 +56,8 @@ export function ChartStageView({
   history,
   notes,
   nextIncompleteDay,
+  celebrationMessage,
+  onDismissCelebration,
   onUpdateConfig,
   onToggleBox,
   onCompleteNextDay,
@@ -64,12 +70,25 @@ export function ChartStageView({
 }: ChartStageViewProps) {
   const [viewMode, setViewMode] = useState<'single' | 'all'>('single');
   const [activePageIndex, setActivePageIndex] = useState(0);
+  const [allBatchIndex, setAllBatchIndex] = useState(0);
   const [zoom, setZoom] = useState(0.84);
   const isMobile = useIsMobileViewport();
+
+  const isRose = config.themeMode === 'rose';
+  const accentText = isRose ? 'text-[#881337] dark:text-rose-300' : 'text-[#14532D] dark:text-emerald-400';
+  const accentRange = isRose ? 'accent-[#881337]' : 'accent-[#14532D]';
+  const toolbarSurface = isRose
+    ? 'bg-[#FFFCFB] dark:bg-zinc-900 border-[#E7D8D6] dark:border-zinc-700'
+    : 'bg-[#FBF9F5] dark:bg-zinc-900 border-stone-200/90 dark:border-zinc-700';
 
   const safeIndex = Math.min(activePageIndex, Math.max(0, pages.length - 1));
   const currentPage = pages[safeIndex];
   const progress = useMemo(() => countProgressInRange(config, fills), [config, fills]);
+
+  const totalBatches = Math.max(1, Math.ceil(pages.length / ALL_MODE_BATCH_SIZE));
+  const safeBatchIndex = Math.min(allBatchIndex, totalBatches - 1);
+  const batchStart = safeBatchIndex * ALL_MODE_BATCH_SIZE;
+  const batchEnd = Math.min(pages.length, batchStart + ALL_MODE_BATCH_SIZE);
 
   const endDay = config.startDay + config.totalDays - 1;
 
@@ -80,9 +99,10 @@ export function ChartStageView({
       setActivePageIndex(pageIdx);
       return;
     }
-    const clampedTotal = Math.max(config.totalDays, targetDay - config.startDay + 1);
-    onUpdateConfig({ startDay: targetDay, totalDays: Math.min(1000, Math.max(200, Math.min(clampedTotal, 200))) });
+    const clampedTotal = Math.min(2000, Math.max(200, config.totalDays));
+    onUpdateConfig({ startDay: targetDay, totalDays: clampedTotal });
     setActivePageIndex(0);
+    setAllBatchIndex(0);
   };
 
   return (
@@ -106,7 +126,7 @@ export function ChartStageView({
           </div>
 
           {progress.filledBoxes > 0 && (
-            <div className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 tabular-nums">
+            <div className={`text-xs font-semibold tabular-nums ${accentText}`}>
               Sayfa Aralığı İlerleme: {progress.filledBoxes}/{progress.totalBoxes} kutu ({progress.percent}%)
             </div>
           )}
@@ -126,13 +146,15 @@ export function ChartStageView({
         </div>
       </div>
 
-      {/* Debt Calculator, Milestones, Undo, Notes & Backup */}
+      {/* Gift Dedication, Quote, 7-Day Activity, Breakdown, Milestones & Actions */}
       <DebtTrackerPanel
         config={config}
         summary={summary}
         history={history}
         notes={notes}
         nextIncompleteDay={nextIncompleteDay}
+        celebrationMessage={celebrationMessage}
+        onDismissCelebration={onDismissCelebration}
         onUpdateConfig={onUpdateConfig}
         onCompleteNextDay={onCompleteNextDay}
         onUndo={onUndo}
@@ -143,7 +165,7 @@ export function ChartStageView({
       />
 
       {/* Viewer Toolbar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 bg-[#FBF9F5] dark:bg-zinc-900 border border-stone-200/90 dark:border-zinc-700 rounded-lg px-4 py-2.5">
+      <div className={`no-print flex flex-wrap items-center justify-between gap-3 border rounded-xl px-4 py-2.5 ${toolbarSurface}`}>
         {/* View Mode Switch */}
         <div className="flex items-center gap-1 bg-stone-200/70 dark:bg-zinc-800 p-1 rounded-md">
           <button
@@ -212,6 +234,33 @@ export function ChartStageView({
           </div>
         )}
 
+        {/* Batch Pagination when viewing all pages on large ranges (e.g., 2000 days) */}
+        {viewMode === 'all' && totalBatches > 1 && (
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setAllBatchIndex((b) => Math.max(0, b - 1))}
+              disabled={safeBatchIndex === 0}
+              aria-label="Önceki sayfa grubu"
+              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <span className="font-semibold text-stone-700 dark:text-zinc-200 tabular-nums whitespace-nowrap">
+              Sayfa {batchStart + 1}–{batchEnd} / {pages.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAllBatchIndex((b) => Math.min(totalBatches - 1, b + 1))}
+              disabled={safeBatchIndex >= totalBatches - 1}
+              aria-label="Sonraki sayfa grubu"
+              className="p-1.5 rounded border border-stone-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-stone-700 dark:text-zinc-200 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {/* Zoom control (desktop) */}
         <label className="hidden sm:flex items-center gap-2 text-xs font-medium text-stone-600 dark:text-zinc-400">
           <span>Yakınlaştır</span>
@@ -223,7 +272,7 @@ export function ChartStageView({
             value={zoom}
             onChange={(e) => setZoom(Number(e.target.value))}
             aria-label="Önizleme yakınlaştırma oranı"
-            className="w-24 accent-[#14532D] cursor-pointer"
+            className={`w-24 cursor-pointer ${accentRange}`}
           />
           <span className="tabular-nums w-9 text-right font-semibold text-stone-800 dark:text-zinc-200">
             %{Math.round(zoom * 100)}
@@ -231,16 +280,14 @@ export function ChartStageView({
         </label>
       </div>
 
-      {/*
-        Printable stack:
-        - Single A4PageSheet DOM node per page (no duplicate mobile/desktop DOM!).
-        - In 'single' mode, inactive pages remain hidden on screen (`hidden print:block`)
-          so Print / Save as PDF always outputs every page 1..N cleanly.
-      */}
+      {/* Printable stack */}
       <div className="print-root overflow-x-auto pb-8">
         <div className="print-sheets-stack flex flex-col items-center gap-8">
           {pages.map((page, idx) => {
-            const visibleOnScreen = viewMode === 'all' || idx === safeIndex;
+            const visibleOnScreen =
+              viewMode === 'single'
+                ? idx === safeIndex
+                : idx >= batchStart && idx < batchEnd;
             const effectiveScale = isMobile
               ? 0.44
               : viewMode === 'all'
@@ -252,9 +299,9 @@ export function ChartStageView({
                 key={page.pageNumber}
                 className={visibleOnScreen ? 'block' : 'hidden print:block'}
               >
-                {viewMode === 'all' && (
-                  <div className="no-print mb-2 flex items-center justify-between text-xs text-stone-500 px-1 tabular-nums">
-                    <span className="font-bold text-stone-800">Sayfa {page.pageNumber} / {page.totalPages}</span>
+                {viewMode === 'all' && visibleOnScreen && (
+                  <div className="no-print mb-2 flex items-center justify-between text-xs text-stone-500 dark:text-zinc-400 px-1 tabular-nums">
+                    <span className="font-bold text-stone-800 dark:text-zinc-200">Sayfa {page.pageNumber} / {page.totalPages}</span>
                     <span>Gün {page.startDay} – Gün {page.endDay}</span>
                   </div>
                 )}

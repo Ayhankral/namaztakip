@@ -26,6 +26,7 @@ enum PrayerType {
 }
 
 enum AppThemeChoice {
+  rose('rose', 'Gül Kurusu'),
   paper('paper', 'Kağıt Dokulu'),
   light('light', 'Açık'),
   dark('dark', 'Koyu');
@@ -37,7 +38,7 @@ enum AppThemeChoice {
   static AppThemeChoice fromId(String id) {
     return AppThemeChoice.values.firstWhere(
       (t) => t.id == id,
-      orElse: () => AppThemeChoice.paper,
+      orElse: () => AppThemeChoice.rose,
     );
   }
 }
@@ -62,20 +63,25 @@ enum ReminderMode {
 @immutable
 class DebtSettings {
   const DebtSettings({
-    this.totalDebtDays = 1883,
+    this.totalDebtDays = 2000,
     this.dailyTarget = 3,
     this.phaseGoalDays = 200,
     this.includeVitir = false,
-    this.theme = AppThemeChoice.paper,
+    this.theme = AppThemeChoice.rose,
     this.largeTextMode = false,
     this.reminderMode = ReminderMode.off,
     this.dailyReminderHour = 21,
     this.dailyReminderMinute = 0,
     this.biometricEnabled = false,
     this.pinLockEnabled = false,
-    this.activePenColorHex = 0xFF14532D,
+    this.activePenColorHex = 0xFF881337,
     this.startDateIso = '2026-01-01',
     this.ownerName = '',
+    this.senderName = '',
+    this.dedicationMessage =
+        'Her adımında yanında olmak dileğiyle. Allah kabul etsin.',
+    this.showDailyQuote = true,
+    this.compactThreeColMobile = false,
   });
 
   final int totalDebtDays;
@@ -92,6 +98,10 @@ class DebtSettings {
   final int activePenColorHex;
   final String startDateIso;
   final String ownerName;
+  final String senderName;
+  final String dedicationMessage;
+  final bool showDailyQuote;
+  final bool compactThreeColMobile;
 
   int get prayersPerDay => includeVitir ? 6 : 5;
 
@@ -110,6 +120,10 @@ class DebtSettings {
     int? activePenColorHex,
     String? startDateIso,
     String? ownerName,
+    String? senderName,
+    String? dedicationMessage,
+    bool? showDailyQuote,
+    bool? compactThreeColMobile,
   }) {
     return DebtSettings(
       totalDebtDays: totalDebtDays ?? this.totalDebtDays,
@@ -126,6 +140,10 @@ class DebtSettings {
       activePenColorHex: activePenColorHex ?? this.activePenColorHex,
       startDateIso: startDateIso ?? this.startDateIso,
       ownerName: ownerName ?? this.ownerName,
+      senderName: senderName ?? this.senderName,
+      dedicationMessage: dedicationMessage ?? this.dedicationMessage,
+      showDailyQuote: showDailyQuote ?? this.showDailyQuote,
+      compactThreeColMobile: compactThreeColMobile ?? this.compactThreeColMobile,
     );
   }
 
@@ -146,25 +164,34 @@ class DebtSettings {
       'active_pen_color': activePenColorHex,
       'start_date_iso': startDateIso,
       'owner_name': ownerName,
+      'sender_name': senderName,
+      'dedication_message': dedicationMessage,
+      'show_daily_quote': showDailyQuote ? 1 : 0,
+      'compact_three_col_mobile': compactThreeColMobile ? 1 : 0,
     };
   }
 
   factory DebtSettings.fromMap(Map<String, dynamic> map) {
     return DebtSettings(
-      totalDebtDays: (map['total_debt_days'] as num?)?.toInt() ?? 1883,
+      totalDebtDays: (map['total_debt_days'] as num?)?.toInt() ?? 2000,
       dailyTarget: ((map['daily_target'] as num?)?.toInt() ?? 3).clamp(1, 20),
-      phaseGoalDays: ((map['phase_goal_days'] as num?)?.toInt() ?? 200).clamp(1, 1000),
+      phaseGoalDays: ((map['phase_goal_days'] as num?)?.toInt() ?? 200).clamp(1, 2000),
       includeVitir: (map['include_vitir'] as int?) == 1,
-      theme: AppThemeChoice.fromId((map['theme'] as String?) ?? 'paper'),
+      theme: AppThemeChoice.fromId((map['theme'] as String?) ?? 'rose'),
       largeTextMode: (map['large_text_mode'] as int?) == 1,
       reminderMode: ReminderMode.fromId((map['reminder_mode'] as String?) ?? 'off'),
       dailyReminderHour: (map['daily_reminder_hour'] as num?)?.toInt() ?? 21,
       dailyReminderMinute: (map['daily_reminder_minute'] as num?)?.toInt() ?? 0,
       biometricEnabled: (map['biometric_enabled'] as int?) == 1,
       pinLockEnabled: (map['pin_lock_enabled'] as int?) == 1,
-      activePenColorHex: (map['active_pen_color'] as num?)?.toInt() ?? 0xFF14532D,
+      activePenColorHex: (map['active_pen_color'] as num?)?.toInt() ?? 0xFF881337,
       startDateIso: (map['start_date_iso'] as String?) ?? '2026-01-01',
       ownerName: (map['owner_name'] as String?) ?? '',
+      senderName: (map['sender_name'] as String?) ?? '',
+      dedicationMessage: (map['dedication_message'] as String?) ??
+          'Her adımında yanında olmak dileğiyle. Allah kabul etsin.',
+      showDailyQuote: (map['show_daily_quote'] as int?) != 0,
+      compactThreeColMobile: (map['compact_three_col_mobile'] as int?) == 1,
     );
   }
 }
@@ -296,6 +323,34 @@ class MilestoneProgress {
 }
 
 @immutable
+class PrayerBreakdown {
+  const PrayerBreakdown({
+    required this.prayer,
+    required this.completed,
+    required this.total,
+  });
+
+  final PrayerType prayer;
+  final int completed;
+  final int total;
+
+  double get ratio => total <= 0 ? 0 : (completed / total).clamp(0, 1);
+}
+
+@immutable
+class DailyActivityPoint {
+  const DailyActivityPoint({
+    required this.date,
+    required this.shortLabel,
+    required this.count,
+  });
+
+  final DateTime date;
+  final String shortLabel;
+  final int count;
+}
+
+@immutable
 class DebtSummary {
   const DebtSummary({
     required this.totalDebtDays,
@@ -316,6 +371,9 @@ class DebtSummary {
     required this.weeklyVelocity,
     required this.estimatedFinishDate,
     required this.milestones,
+    required this.prayerBreakdown,
+    required this.last7Days,
+    required this.todayPrayersCount,
   });
 
   final int totalDebtDays;
@@ -336,4 +394,7 @@ class DebtSummary {
   final double weeklyVelocity;
   final DateTime? estimatedFinishDate;
   final List<MilestoneProgress> milestones;
+  final List<PrayerBreakdown> prayerBreakdown;
+  final List<DailyActivityPoint> last7Days;
+  final int todayPrayersCount;
 }

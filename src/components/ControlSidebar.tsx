@@ -34,6 +34,19 @@ export function ControlSidebar({
   onResetConfig,
   stage,
 }: ControlSidebarProps) {
+  const isRose = config.themeMode === 'rose';
+  const accentBtnActive = isRose
+    ? 'bg-[#881337] text-white border-[#881337]'
+    : 'bg-[#14532D] text-white border-[#14532D]';
+  const accentSubText = isRose ? 'text-rose-100' : 'text-emerald-100';
+  const accentInputFocus = isRose
+    ? 'focus-visible:outline-[#881337]'
+    : 'focus-visible:outline-[#14532D]';
+  const accentCheckbox = isRose ? 'accent-[#881337]' : 'accent-[#14532D]';
+  const sidebarSurface = isRose
+    ? 'bg-[#FFFCFB] dark:bg-zinc-900 border-[#E7D8D6] dark:border-zinc-700'
+    : 'bg-[#FBF9F5] dark:bg-zinc-900 border-stone-200/90 dark:border-zinc-700';
+
   const densityOrder: DensityPresetId[] = ['economy', 'compact', 'standard', 'large'];
 
   const borderOptions: { id: BorderWeightId; label: string }[] = [
@@ -58,12 +71,12 @@ export function ControlSidebar({
     { id: 'row', label: 'Satır Bazlı' },
   ];
 
-  const dayPresets = [100, 200, 365];
+  const dayPresets = [200, 667, 1000, 2000];
 
   return (
     <aside
       aria-label="Çizelge ayarları"
-      className="no-print w-full lg:w-[300px] shrink-0 bg-[#FBF9F5] dark:bg-zinc-900 border border-stone-200/90 dark:border-zinc-700 rounded-lg p-5 flex flex-col gap-5 h-fit text-stone-900 dark:text-zinc-100"
+      className={`no-print w-full lg:w-[300px] shrink-0 border rounded-xl p-5 flex flex-col gap-5 h-fit text-stone-900 dark:text-zinc-100 ${sidebarSurface}`}
     >
       <div className="flex items-center justify-between border-b border-stone-200 dark:border-zinc-700 pb-3">
         <h2 className="text-sm font-bold text-stone-900 dark:text-zinc-100 tracking-tight">Yerleşim ve Kutu Ayarları</h2>
@@ -94,14 +107,14 @@ export function ControlSidebar({
                 aria-pressed={active}
                 className={`text-left px-3 py-2 rounded-md border text-xs transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#14532D] text-white border-[#14532D]'
+                    ? accentBtnActive
                     : 'bg-white dark:bg-zinc-800 text-stone-800 dark:text-zinc-200 border-stone-200 dark:border-zinc-700 hover:border-stone-400'
                 }`}
               >
                 <div className="font-bold leading-tight">{preset.label}</div>
                 <div
                   className={`text-[11px] tabular-nums mt-0.5 leading-tight ${
-                    active ? 'text-emerald-100' : 'text-stone-500 dark:text-zinc-400'
+                    active ? accentSubText : 'text-stone-500 dark:text-zinc-400'
                   }`}
                 >
                   {preset.boxSizeMm.toFixed(1).replace('.', ',')} mm kutu
@@ -221,7 +234,7 @@ export function ControlSidebar({
       {/* Day Range */}
       <div className="border-t border-stone-200 dark:border-zinc-700 pt-4 flex flex-col gap-2.5">
         <span className="text-xs font-semibold text-stone-700 dark:text-zinc-300">Gün Aralığı</span>
-        <div className="grid grid-cols-3 gap-1 bg-stone-200/70 dark:bg-zinc-800 p-1 rounded-md">
+        <div className="grid grid-cols-2 gap-1 bg-stone-200/70 dark:bg-zinc-800 p-1 rounded-md">
           {dayPresets.map((count) => {
             const active = config.totalDays === count;
             return (
@@ -251,18 +264,18 @@ export function ControlSidebar({
               max={9999}
               value={config.startDay}
               onChange={(e) => onChange({ startDay: clampStartDay(Number(e.target.value)) })}
-              className="w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 focus-visible:outline-[#14532D]"
+              className={`w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 ${accentInputFocus}`}
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-medium text-stone-600 dark:text-zinc-400">Toplam Gün</span>
+            <span className="text-[11px] font-medium text-stone-600 dark:text-zinc-400">Toplam Gün (Yazdırılan)</span>
             <input
               type="number"
               min={1}
-              max={1000}
+              max={2000}
               value={config.totalDays}
               onChange={(e) => onChange({ totalDays: clampTotalDays(Number(e.target.value)) })}
-              className="w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 focus-visible:outline-[#14532D]"
+              className={`w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 ${accentInputFocus}`}
             />
           </label>
         </div>
@@ -278,7 +291,7 @@ export function ControlSidebar({
               onChange={(e) =>
                 onChange({ totalDebtDays: Math.max(1, Math.round(Number(e.target.value) || 1)) })
               }
-              className="w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 focus-visible:outline-[#14532D]"
+              className={`w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 ${accentInputFocus}`}
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -293,7 +306,7 @@ export function ControlSidebar({
                   dailyTarget: Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1))),
                 })
               }
-              className="w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 focus-visible:outline-[#14532D]"
+              className={`w-full px-2.5 py-1.5 text-xs font-semibold tabular-nums text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md focus-visible:outline-2 ${accentInputFocus}`}
             />
           </label>
         </div>
@@ -305,7 +318,7 @@ export function ControlSidebar({
             placeholder="Boş bırakırsanız elle yazabilirsiniz"
             value={config.ownerName}
             onChange={(e) => onChange({ ownerName: e.target.value })}
-            className="w-full px-2.5 py-1.5 text-xs text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#14532D]"
+            className={`w-full px-2.5 py-1.5 text-xs text-stone-900 dark:text-zinc-100 bg-white dark:bg-zinc-800 border border-stone-300 dark:border-zinc-600 rounded-md placeholder:text-stone-400 dark:placeholder:text-zinc-500 focus-visible:outline-2 ${accentInputFocus}`}
           />
         </label>
       </div>
@@ -320,7 +333,7 @@ export function ControlSidebar({
             type="checkbox"
             checked={config.includeVitir}
             onChange={(e) => onChange({ includeVitir: e.target.checked })}
-            className="w-4 h-4 accent-[#14532D] cursor-pointer"
+            className={`w-4 h-4 cursor-pointer ${accentCheckbox}`}
           />
         </label>
 
@@ -330,7 +343,7 @@ export function ControlSidebar({
             type="checkbox"
             checked={config.showOwnerLine}
             onChange={(e) => onChange({ showOwnerLine: e.target.checked })}
-            className="w-4 h-4 accent-[#14532D] cursor-pointer"
+            className={`w-4 h-4 cursor-pointer ${accentCheckbox}`}
           />
         </label>
 
@@ -340,7 +353,17 @@ export function ControlSidebar({
             type="checkbox"
             checked={config.showCardBorder}
             onChange={(e) => onChange({ showCardBorder: e.target.checked })}
-            className="w-4 h-4 accent-[#14532D] cursor-pointer"
+            className={`w-4 h-4 cursor-pointer ${accentCheckbox}`}
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-2 text-xs text-stone-700 dark:text-zinc-300 cursor-pointer">
+          <span>Günün notu ve duaları göster</span>
+          <input
+            type="checkbox"
+            checked={config.showDailyQuote}
+            onChange={(e) => onChange({ showDailyQuote: e.target.checked })}
+            className={`w-4 h-4 cursor-pointer ${accentCheckbox}`}
           />
         </label>
 
@@ -351,7 +374,7 @@ export function ControlSidebar({
               type="checkbox"
               checked={config.showColumnGuidesOnSample}
               onChange={(e) => onChange({ showColumnGuidesOnSample: e.target.checked })}
-              className="w-4 h-4 accent-[#14532D] cursor-pointer"
+              className={`w-4 h-4 cursor-pointer ${accentCheckbox}`}
             />
           </label>
         )}
@@ -371,7 +394,7 @@ export function ControlSidebar({
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2" role="group" aria-label="Kalem renkleri">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Kalem renkleri">
           {PEN_COLORS.map((pen) => {
             const active = config.activePenColor === pen.hex;
             return (
@@ -396,7 +419,7 @@ export function ControlSidebar({
             type="checkbox"
             checked={config.printFilledBoxes}
             onChange={(e) => onChange({ printFilledBoxes: e.target.checked })}
-            className="w-4 h-4 accent-[#14532D] cursor-pointer"
+            className={`w-4 h-4 cursor-pointer ${accentCheckbox}`}
           />
         </label>
         <p className="text-[11px] text-stone-500 dark:text-zinc-400 leading-snug">

@@ -1,5 +1,5 @@
-import type { ChartConfig, FillMap, HistoryRecord } from '../types/chart';
-import { getActivePrayers, getBoxKey } from './chartLayout';
+import type { ChartConfig, FillMap, HistoryRecord, PrayerKey } from '../types/chart';
+import { PRAYER_NAMES_PLAIN, getActivePrayers, getBoxKey } from './chartLayout';
 
 export interface MilestoneInfo {
   targetDays: number;
@@ -8,6 +8,20 @@ export interface MilestoneInfo {
   remainingDays: number;
   ratio: number;
   reached: boolean;
+}
+
+export interface PrayerBreakdownItem {
+  prayer: PrayerKey;
+  label: string;
+  completed: number;
+  total: number;
+  ratio: number;
+}
+
+export interface DailyActivityPoint {
+  dateKey: string;
+  label: string;
+  count: number;
 }
 
 export interface DebtMetricsSummary {
@@ -25,10 +39,13 @@ export interface DebtMetricsSummary {
   completionPercent: number;
   currentStreakDays: number;
   bestStreakDays: number;
+  todayPrayersCount: number;
   dailyVelocity: number;
   weeklyVelocity: number;
   estimatedFinishDateIso: string;
   milestones: MilestoneInfo[];
+  prayerBreakdown: PrayerBreakdownItem[];
+  last7Days: DailyActivityPoint[];
 }
 
 export interface BackupDocument {
@@ -40,6 +57,8 @@ export interface BackupDocument {
   notes: Record<number, string>;
   history: HistoryRecord[];
 }
+
+const WEEKDAY_SHORT_TR = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] as const;
 
 export function getRequiredSlotsForDay(
   dayNumber: number,
@@ -67,6 +86,18 @@ function parseDateKey(key: string): Date {
   return new Date(y, m - 1, d);
 }
 
+function buildMilestoneLabel(targetDays: number, totalTrackingDays: number): string {
+  if (targetDays === totalTrackingDays) {
+    return `Tamamlanan Yolculuk (${totalTrackingDays} Gün)`;
+  }
+  if (targetDays === 50) return 'İlk 50 Gün';
+  if (targetDays === 100) return '100 Gün Eşiği';
+  if (targetDays === 200) return '1. Büyük Aşama (200 Gün)';
+  if (targetDays === 300) return '300 Gün Eşiği';
+  if (targetDays === 500) return '500 Gün Eşiği';
+  return `${targetDays} Gün`;
+}
+
 export function computeDebtSummary(params: {
   totalDebtDays: number;
   dailyTarget: number;
@@ -89,6 +120,11 @@ export function computeDebtSummary(params: {
   let completedPrayerCount = 0;
   let completedTrackingDays = 0;
   const activeDateKeys = new Set<string>();
+  const dateCounts = new Map<string, number>();
+  const perPrayerCompleted: Record<string, number> = {};
+  for (const prayer of prayers) {
+    perPrayerCompleted[prayer] = 0;
+  }
 
   for (let d = 1; d <= totalTrackingDays; d += 1) {
     const reqSlots = getRequiredSlotsForDay(d, totalDebtDays, dailyTarget);
@@ -100,9 +136,14 @@ export function computeDebtSummary(params: {
         const key = getBoxKey(d, prayer, s);
         if (params.fills[key]) {
           completedPrayerCount += 1;
+          perPrayerCompleted[prayer] += 1;
           dayFilled += 1;
           const ts = params.markTimestamps[key];
-          if (ts) activeDateKeys.add(toLocalDateKey(ts));
+          if (ts) {
+            const dk = toLocalDateKey(ts);
+            activeDateKeys.add(dk);
+            dateCounts.set(dk, (dateCounts.get(dk) ?? 0) + 1);
+          }
         }
       }
     }
@@ -135,6 +176,8 @@ export function computeDebtSummary(params: {
 
   const todayKey = toLocalDateKey(nowMs);
   const yesterdayKey = toLocalDateKey(nowMs - 86_400_000);
+  const todayPrayersCount = dateCounts.get(todayKey) ?? 0;
+
   let currentStreakDays = 0;
   let cursorKey: string | null = activeDateKeys.has(todayKey)
     ? todayKey
@@ -150,43 +193,50 @@ export function computeDebtSummary(params: {
     cursorKey = activeDateKeys.has(nextKey) ? nextKey : null;
   }
 
-  // Velocity (last 7 calendar days)
-  const sevenDaysAgo = new Date(nowMs);
-  sevenDaysAgo.setHours(0, 0, 0, 0);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-  const cutoffMs = sevenDaysAgo.getTime();
-
-  let last7Count = 0;
-  for (const key of Object.keys(params.fills)) {
-    const ts = params.markTimestamps[key];
-    if (ts && ts >= cutoffMs) {
-      last7Count += 1;
-    }
+  // Last 7 days activity strip (oldest -> today)
+  const last7Days: DailyActivityPoint[] = [];
+  let weeklyVelocity = 0;
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const dayDate = new Date(nowMs);
+    dayDate.setHours(0, 0, 0, 0);
+    dayDate.setDate(dayDate.getDate() - offset);
+    const dk = toLocalDateKey(dayDate.getTime());
+    const count = dateCounts.get(dk) ?? 0;
+    weeklyVelocity += count;
+    last7Days.push({
+      dateKey: dk,
+      label: offset === 0 ? 'Bugün' : WEEKDAY_SHORT_TR[dayDate.getDay()],
+      count,
+    });
   }
 
-  const dailyVelocity = last7Count / 7;
-  const weeklyVelocity = last7Count;
-  const pace = dailyVelocity >= 1 ? dailyVelocity : dailyTarget * prayersPerDay;
+  const dailyVelocity = weeklyVelocity / 7;
+  const activeDaysInLast7 = last7Days.filter((d) => d.count > 0).length;
+  const pace = activeDaysInLast7 >= 3 && dailyVelocity >= 1 ? dailyVelocity : dailyTarget * prayersPerDay;
   const daysNeeded = remainingPrayerCount === 0 ? 0 : Math.ceil(remainingPrayerCount / pace);
   const finishDate = new Date(nowMs);
   finishDate.setHours(0, 0, 0, 0);
   finishDate.setDate(finishDate.getDate() + daysNeeded);
 
-  const milestoneTargets = [200, 300, totalTrackingDays];
-  const uniqueTargets = Array.from(new Set(milestoneTargets)).sort((a, b) => a - b);
+  const rawTargets = [50, 100, 200, 300, 500].filter((t) => t < totalTrackingDays);
+  rawTargets.push(totalTrackingDays);
+  const uniqueTargets = Array.from(new Set(rawTargets)).sort((a, b) => a - b);
 
   const milestones: MilestoneInfo[] = uniqueTargets.map((targetDays) => ({
     targetDays,
-    label:
-      targetDays === 200
-        ? '1. Aşama (200 Gün)'
-        : targetDays === 300
-          ? 'Ara Hedef (300 Gün)'
-          : `Toplam Hedef (${totalTrackingDays} Gün)`,
+    label: buildMilestoneLabel(targetDays, totalTrackingDays),
     completedDays: completedTrackingDays,
     remainingDays: Math.max(0, targetDays - completedTrackingDays),
     ratio: targetDays === 0 ? 0 : Math.min(1, completedTrackingDays / targetDays),
     reached: completedTrackingDays >= targetDays,
+  }));
+
+  const prayerBreakdown: PrayerBreakdownItem[] = prayers.map((prayer) => ({
+    prayer,
+    label: PRAYER_NAMES_PLAIN[prayer],
+    completed: perPrayerCompleted[prayer] ?? 0,
+    total: totalDebtDays,
+    ratio: totalDebtDays === 0 ? 0 : Math.min(1, (perPrayerCompleted[prayer] ?? 0) / totalDebtDays),
   }));
 
   return {
@@ -204,10 +254,13 @@ export function computeDebtSummary(params: {
     completionPercent,
     currentStreakDays,
     bestStreakDays,
+    todayPrayersCount,
     dailyVelocity,
     weeklyVelocity,
     estimatedFinishDateIso: toLocalDateKey(finishDate.getTime()),
     milestones,
+    prayerBreakdown,
+    last7Days,
   };
 }
 
