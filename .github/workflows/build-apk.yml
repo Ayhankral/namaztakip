@@ -41,6 +41,7 @@ jobs:
             cp -rf /tmp/kaza_bootstrap/android/gradle/wrapper/* android/gradle/wrapper/
             chmod +x android/gradlew
           fi
+          sed -i 's|gradle-[0-9.]*-.*\.zip|gradle-8.9-all.zip|g' android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Bağımlılıkları yükle
         run: flutter pub get
