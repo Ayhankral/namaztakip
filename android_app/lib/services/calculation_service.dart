@@ -265,7 +265,7 @@ class CalculationService {
         : (totalPrayers / basePrayersPerDay).ceil();
     final baseFinishDate = today.add(Duration(days: baseDaysNeeded));
 
-    final simulations = <ExtraDailySimulation>[1, 2, 3, 5].map((extra) {
+    final simulations = <int>[1, 2, 3, 5].map((extra) {
       final pace = basePrayersPerDay + extra;
       final daysNeeded = pace <= 0 ? 0 : (totalPrayers / pace).ceil();
       final daysSaved = (baseDaysNeeded - daysNeeded).clamp(0, baseDaysNeeded);
