@@ -167,6 +167,8 @@ class DebtSettings {
     this.weeklyGoalMinPrayers = 75,
     this.streakFreezeAllowance = 2,
     this.debtLocked = false,
+    this.autoLockTimeoutSeconds = 30,
+    this.secureScreenEnabled = true,
   });
 
   final int totalDebtDays;
@@ -202,6 +204,8 @@ class DebtSettings {
   final int weeklyGoalMinPrayers;
   final int streakFreezeAllowance;
   final bool debtLocked;
+  final int autoLockTimeoutSeconds;
+  final bool secureScreenEnabled;
 
   int get prayersPerDay => includeVitir ? 6 : 5;
 
@@ -240,6 +244,8 @@ class DebtSettings {
     int? weeklyGoalMinPrayers,
     int? streakFreezeAllowance,
     bool? debtLocked,
+    int? autoLockTimeoutSeconds,
+    bool? secureScreenEnabled,
   }) {
     return DebtSettings(
       totalDebtDays: totalDebtDays ?? this.totalDebtDays,
@@ -275,6 +281,8 @@ class DebtSettings {
       weeklyGoalMinPrayers: weeklyGoalMinPrayers ?? this.weeklyGoalMinPrayers,
       streakFreezeAllowance: streakFreezeAllowance ?? this.streakFreezeAllowance,
       debtLocked: debtLocked ?? this.debtLocked,
+      autoLockTimeoutSeconds: autoLockTimeoutSeconds ?? this.autoLockTimeoutSeconds,
+      secureScreenEnabled: secureScreenEnabled ?? this.secureScreenEnabled,
     );
   }
 
@@ -314,6 +322,8 @@ class DebtSettings {
       'weekly_goal_min_prayers': weeklyGoalMinPrayers,
       'streak_freeze_allowance': streakFreezeAllowance,
       'debt_locked': debtLocked ? 1 : 0,
+      'auto_lock_timeout_seconds': autoLockTimeoutSeconds,
+      'secure_screen_enabled': secureScreenEnabled ? 1 : 0,
     };
   }
 
@@ -357,6 +367,9 @@ class DebtSettings {
       weeklyGoalMinPrayers: ((map['weekly_goal_min_prayers'] as num?)?.toInt() ?? 75).clamp(5, 700),
       streakFreezeAllowance: ((map['streak_freeze_allowance'] as num?)?.toInt() ?? 2).clamp(0, 12),
       debtLocked: (map['debt_locked'] as int?) == 1,
+      autoLockTimeoutSeconds:
+          ((map['auto_lock_timeout_seconds'] as num?)?.toInt() ?? 30).clamp(0, 600),
+      secureScreenEnabled: (map['secure_screen_enabled'] as int?) != 0,
     );
   }
 }
@@ -410,25 +423,37 @@ class DayNote {
     required this.dayNumber,
     required this.note,
     required this.updatedAtEpochMs,
+    this.tags = const [],
   });
 
   final int dayNumber;
   final String note;
   final int updatedAtEpochMs;
+  final List<String> tags;
+
+  String get tagsCsv => tags.map((t) => t.trim()).where((t) => t.isNotEmpty).join(',');
 
   Map<String, dynamic> toMap() {
     return {
       'day_number': dayNumber,
       'note': note,
       'updated_at': updatedAtEpochMs,
+      'tags': tagsCsv,
     };
   }
 
   factory DayNote.fromMap(Map<String, dynamic> map) {
+    final rawTags = (map['tags'] as String?) ?? '';
+    final parsedTags = rawTags
+        .split(',')
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
     return DayNote(
       dayNumber: (map['day_number'] as num).toInt(),
       note: map['note'] as String,
       updatedAtEpochMs: (map['updated_at'] as num).toInt(),
+      tags: parsedTags,
     );
   }
 }
@@ -631,6 +656,96 @@ class VerificationSummary {
   final int totalMarks;
   final int totalNotes;
   final String generatedAtIso;
+}
+
+@immutable
+class SavedSimulation {
+  const SavedSimulation({
+    this.id,
+    required this.label,
+    required this.totalDebtDays,
+    required this.dailyTarget,
+    required this.extraPrayersPerDay,
+    required this.estimatedFinishIso,
+    required this.createdAtEpochMs,
+  });
+
+  final int? id;
+  final String label;
+  final int totalDebtDays;
+  final int dailyTarget;
+  final int extraPrayersPerDay;
+  final String estimatedFinishIso;
+  final int createdAtEpochMs;
+
+  Map<String, dynamic> toMap() {
+    return {
+      if (id != null) 'id': id,
+      'label': label,
+      'total_debt_days': totalDebtDays,
+      'daily_target': dailyTarget,
+      'extra_prayers_per_day': extraPrayersPerDay,
+      'estimated_finish_iso': estimatedFinishIso,
+      'created_at': createdAtEpochMs,
+    };
+  }
+
+  factory SavedSimulation.fromMap(Map<String, dynamic> map) {
+    return SavedSimulation(
+      id: (map['id'] as num?)?.toInt(),
+      label: (map['label'] as String?) ?? 'Plan',
+      totalDebtDays: (map['total_debt_days'] as num).toInt(),
+      dailyTarget: (map['daily_target'] as num).toInt(),
+      extraPrayersPerDay: (map['extra_prayers_per_day'] as num?)?.toInt() ?? 0,
+      estimatedFinishIso: (map['estimated_finish_iso'] as String?) ?? '',
+      createdAtEpochMs: (map['created_at'] as num).toInt(),
+    );
+  }
+}
+
+@immutable
+class BulkDeductionResult {
+  const BulkDeductionResult({
+    required this.addedMarksCount,
+    required this.skippedExistingCount,
+    required this.clampedOverDebtCount,
+    required this.summaryMessage,
+  });
+
+  final int addedMarksCount;
+  final int skippedExistingCount;
+  final int clampedOverDebtCount;
+  final String summaryMessage;
+}
+
+enum NotificationScheduleStatus { scheduled, permissionDenied, disabled, failed }
+
+@immutable
+class NotificationScheduleResult {
+  const NotificationScheduleResult({
+    required this.status,
+    required this.scheduledCount,
+    this.message,
+  });
+
+  final NotificationScheduleStatus status;
+  final int scheduledCount;
+  final String? message;
+}
+
+@immutable
+class IslamicDayProfile {
+  const IslamicDayProfile({
+    required this.kind,
+    required this.label,
+    required this.recommendedExtraSlots,
+    required this.reminderMessage,
+  });
+
+  final String kind;
+  final String label;
+  final int recommendedExtraSlots;
+  final String reminderMessage;
 }
 
 @immutable

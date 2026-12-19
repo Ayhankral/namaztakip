@@ -50,20 +50,28 @@ class _DecoyScreenState extends State<DecoyScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: GestureDetector(
-          onTap: _handleSecretTap,
-          child: const Text(
-            'Günlük Notlar',
-            style: TextStyle(fontWeight: FontWeight.w800),
+        title: Semantics(
+          button: true,
+          label: 'Günlük Notlar başlığı. Gerçek kilidi açmak için üç kez dokunun',
+          child: GestureDetector(
+            onTap: _handleSecretTap,
+            child: const Text(
+              'Günlük Notlar',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
           ),
         ),
         actions: [
-          IconButton(
-            onPressed: widget.onRevealRealLock,
-            tooltip: 'Kilit',
-            icon: Icon(
-              Icons.more_vert,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+          Semantics(
+            button: true,
+            label: 'Kilit ekranını göster',
+            child: IconButton(
+              onPressed: widget.onRevealRealLock,
+              tooltip: 'Kilit',
+              icon: Icon(
+                Icons.more_vert,
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
             ),
           ),
         ],
@@ -85,16 +93,20 @@ class _DecoyScreenState extends State<DecoyScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () {
-                    final text = _inputCtrl.text.trim();
-                    if (text.isEmpty) return;
-                    setState(() {
-                      _notes.insert(0, text);
-                      _inputCtrl.clear();
-                    });
-                  },
-                  child: const Text('Ekle'),
+                Semantics(
+                  button: true,
+                  label: 'Yeni not ekle',
+                  child: FilledButton(
+                    onPressed: () {
+                      final text = _inputCtrl.text.trim();
+                      if (text.isEmpty) return;
+                      setState(() {
+                        _notes.insert(0, text);
+                        _inputCtrl.clear();
+                      });
+                    },
+                    child: const Text('Ekle'),
+                  ),
                 ),
               ],
             ),
@@ -108,9 +120,13 @@ class _DecoyScreenState extends State<DecoyScreen> {
                     child: ListTile(
                       leading: const Icon(Icons.note_outlined),
                       title: Text(_notes[index]),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => setState(() => _notes.removeAt(index)),
+                      trailing: Semantics(
+                        button: true,
+                        label: 'Notu sil',
+                        child: IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => setState(() => _notes.removeAt(index)),
+                        ),
                       ),
                     ),
                   );

@@ -17,6 +17,9 @@ class PdfExportService {
     bool includeDedicationCover = true,
     bool onlyIncompleteDays = false,
     bool largePrint = false,
+    bool includeSummaryMetrics = true,
+    bool includeSignatureBlock = true,
+    Map<int, DayNote>? notes,
     String? customTitle,
     String? customDedicationLine,
   }) async {
@@ -85,6 +88,9 @@ class PdfExportService {
         : (settings.includeVitir ? 5 : 6);
     final int daysPerPage = columnsPerPage * daysPerColumn;
     final int totalPages = (dayNumbers.length / daysPerPage).ceil();
+    final finishText = summary.estimatedFinishDate == null
+        ? '—'
+        : '${summary.estimatedFinishDate!.day.toString().padLeft(2, '0')}.${summary.estimatedFinishDate!.month.toString().padLeft(2, '0')}.${summary.estimatedFinishDate!.year}';
 
     if (includeDedicationCover) {
       doc.addPage(
@@ -117,20 +123,22 @@ class PdfExportService {
                     textAlign: pw.TextAlign.center,
                     style: pw.TextStyle(font: boldFont, fontSize: 15),
                   ),
-                pw.SizedBox(height: 22),
+                pw.SizedBox(height: 20),
                 pw.Container(
                   width: 140,
                   height: 1.2,
                   color: const PdfColor.fromInt(0xFFD6D3D1),
                 ),
-                pw.SizedBox(height: 22),
+                pw.SizedBox(height: 20),
                 pw.Text(
-                  effectiveDedication,
+                  effectiveDedication.length > 320
+                      ? '${effectiveDedication.substring(0, 320)}…'
+                      : effectiveDedication,
                   textAlign: pw.TextAlign.center,
-                  style: pw.TextStyle(font: regularFont, fontSize: 13, height: 1.6),
+                  style: pw.TextStyle(font: regularFont, fontSize: 12.5, height: 1.6),
                 ),
                 if (settings.senderName.trim().isNotEmpty) ...[
-                  pw.SizedBox(height: 16),
+                  pw.SizedBox(height: 14),
                   pw.Text(
                     '— ${settings.senderName.trim()}',
                     style: pw.TextStyle(
@@ -140,7 +148,49 @@ class PdfExportService {
                     ),
                   ),
                 ],
-                pw.SizedBox(height: 36),
+                pw.SizedBox(height: 28),
+                if (includeSummaryMetrics) ...[
+                  pw.Container(
+                    width: double.infinity,
+                    padding: const pw.EdgeInsets.all(14),
+                    decoration: pw.BoxDecoration(
+                      color: const PdfColor.fromInt(0xFFFAF8F7),
+                      border: pw.Border.all(color: const PdfColor.fromInt(0xFFD6D3D1), width: 0.9),
+                    ),
+                    child: pw.Wrap(
+                      alignment: pw.WrapAlignment.spaceBetween,
+                      spacing: 12,
+                      runSpacing: 10,
+                      children: [
+                        _metricCell(
+                          'Tamamlanan',
+                          '${summary.completedPrayerCount} / ${summary.totalPrayerDebt}',
+                          boldFont,
+                          regularFont,
+                        ),
+                        _metricCell(
+                          'Kalan Vakit',
+                          '${summary.remainingPrayerCount}',
+                          boldFont,
+                          regularFont,
+                        ),
+                        _metricCell(
+                          'Seri',
+                          '${summary.currentStreakDays} gün',
+                          boldFont,
+                          regularFont,
+                        ),
+                        _metricCell(
+                          'Tahmini Bitiş',
+                          finishText,
+                          boldFont,
+                          regularFont,
+                        ),
+                      ],
+                    ),
+                  ),
+                  pw.SizedBox(height: 18),
+                ],
                 pw.Text(
                   'Toplam Borç: ${summary.totalDebtDays} gün (${summary.totalPrayerDebt} vakit)',
                   style: pw.TextStyle(font: boldFont, fontSize: 11),
@@ -343,12 +393,16 @@ class PdfExportService {
                   child: pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
-                      pw.Text(
-                        effectiveDedication.length > 70
-                            ? '${effectiveDedication.substring(0, 70)}…'
-                            : effectiveDedication,
-                        style: pw.TextStyle(font: regularFont, fontSize: 6.8),
+                      pw.Expanded(
+                        child: pw.Text(
+                          effectiveDedication.length > 70
+                              ? '${effectiveDedication.substring(0, 70)}…'
+                              : effectiveDedication,
+                          maxLines: 1,
+                          style: pw.TextStyle(font: regularFont, fontSize: 6.8),
+                        ),
                       ),
+                      pw.SizedBox(width: 8),
                       pw.Text(
                         'Sayfa ${pageIndex + 1} / $totalPages',
                         style: pw.TextStyle(font: boldFont, fontSize: 7.2),
@@ -363,6 +417,149 @@ class PdfExportService {
       );
     }
 
+    if (includeSignatureBlock) {
+      final rangeNotes = <DayNote>[];
+      if (notes != null && notes.isNotEmpty) {
+        for (final entry in notes.entries) {
+          if (entry.key >= safeStart && entry.key <= safeEnd && entry.value.note.trim().isNotEmpty) {
+            rangeNotes.add(entry.value);
+          }
+        }
+        rangeNotes.sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+      }
+      final displayNotes = rangeNotes.take(12).toList();
+
+      doc.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(18 * PdfPageFormat.mm),
+          theme: pw.ThemeData.withFont(base: regularFont, bold: boldFont),
+          build: (_) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Text(
+                'Notlar & Onay Özeti',
+                style: pw.TextStyle(font: extraBoldFont, fontSize: 16, color: accentPdf),
+              ),
+              pw.SizedBox(height: 4),
+              pw.Text(
+                'Gün Aralığı: $safeStart – $safeEnd · Tamamlanan: ${summary.completedPrayerCount}/${summary.totalPrayerDebt} vakit',
+                style: pw.TextStyle(font: regularFont, fontSize: 9.5),
+              ),
+              pw.SizedBox(height: 14),
+              pw.Container(
+                padding: const pw.EdgeInsets.all(12),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: const PdfColor.fromInt(0xFFD6D3D1), width: 1.0),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Seçili Aralıktaki Gün Notları',
+                      style: pw.TextStyle(font: boldFont, fontSize: 11),
+                    ),
+                    pw.SizedBox(height: 8),
+                    if (displayNotes.isEmpty)
+                      pw.Text(
+                        'Bu aralıkta kayıtlı not bulunmuyor.',
+                        style: pw.TextStyle(font: regularFont, fontSize: 9.5),
+                      )
+                    else
+                      ...displayNotes.map((n) {
+                        final safeNote = n.note.length > 140
+                            ? '${n.note.substring(0, 140)}…'
+                            : n.note;
+                        final tagLabel = n.tags.isEmpty ? '' : ' [${n.tagsCsv}]';
+                        return pw.Padding(
+                          padding: const pw.EdgeInsets.only(bottom: 5),
+                          child: pw.Text(
+                            'Gün ${n.dayNumber}$tagLabel: $safeNote',
+                            style: pw.TextStyle(font: regularFont, fontSize: 9.0),
+                          ),
+                        );
+                      }),
+                    if (rangeNotes.length > displayNotes.length)
+                      pw.Text(
+                        '+ ${rangeNotes.length - displayNotes.length} not daha uygulama içinde kayıtlıdır.',
+                        style: pw.TextStyle(font: regularFont, fontSize: 8.5),
+                      ),
+                  ],
+                ),
+              ),
+              pw.Spacer(),
+              pw.Container(
+                padding: const pw.EdgeInsets.all(14),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.black, width: 1.0),
+                ),
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          'Tarih: ____ / ____ / 20____',
+                          style: pw.TextStyle(font: boldFont, fontSize: 10),
+                        ),
+                        pw.SizedBox(height: 16),
+                        pw.Text(
+                          'Kişisel Not / Dua: ______________________________',
+                          style: pw.TextStyle(font: regularFont, fontSize: 9),
+                        ),
+                      ],
+                    ),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text(
+                          'İmza',
+                          style: pw.TextStyle(font: boldFont, fontSize: 10),
+                        ),
+                        pw.SizedBox(height: 22),
+                        pw.Container(
+                          width: 120,
+                          height: 0.9,
+                          color: PdfColors.black,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return doc.save();
+  }
+
+  static pw.Widget _metricCell(
+    String label,
+    String value,
+    pw.Font boldFont,
+    pw.Font regularFont,
+  ) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(
+          label,
+          style: pw.TextStyle(
+            font: regularFont,
+            fontSize: 8.5,
+            color: const PdfColor.fromInt(0xFF57534E),
+          ),
+        ),
+        pw.SizedBox(height: 2),
+        pw.Text(
+          value,
+          style: pw.TextStyle(font: boldFont, fontSize: 11.5),
+        ),
+      ],
+    );
   }
 }

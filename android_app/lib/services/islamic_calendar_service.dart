@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../models/kaza_models.dart';
 
 @immutable
 class SpecialIslamicDay {
@@ -97,4 +98,46 @@ class IslamicCalendarService {
   }
 
   static bool isFriday(DateTime date) => date.weekday == DateTime.friday;
+
+  /// Returns an encouraging target & reminder profile for special Islamic days.
+  static IslamicDayProfile? resolveProfile(DateTime date) {
+    final special = lookup(date);
+    if (special == null) return null;
+    switch (special.kind) {
+      case 'ramazan':
+        return IslamicDayProfile(
+          kind: special.kind,
+          label: special.label,
+          recommendedExtraSlots: 1,
+          reminderMessage:
+              'Ramazan bereketiyle bugün +1 kaza seti ekleyerek hedeflerinizi hızlandırabilirsiniz.',
+        );
+      case 'kandil':
+        return IslamicDayProfile(
+          kind: special.kind,
+          label: special.label,
+          recommendedExtraSlots: 1,
+          reminderMessage:
+              '${special.label} mübarek olsun. Günün duasıyla birlikte kaza borcunuzu hafifletmek için güzel bir fırsat.',
+        );
+      case 'bayram':
+        return IslamicDayProfile(
+          kind: special.kind,
+          label: special.label,
+          recommendedExtraSlots: 0,
+          reminderMessage:
+              '${special.label} mübarek olsun. Bugünü dinlenme ve şükürle geçirip serinizi koruyabilirsiniz.',
+        );
+      case 'cuma':
+        return IslamicDayProfile(
+          kind: special.kind,
+          label: special.label,
+          recommendedExtraSlots: 1,
+          reminderMessage:
+              'Hayırlı Cumalar. Bugün bir vakit ekstra kaza ekleyerek haftalık temponuzu güçlendirebilirsiniz.',
+        );
+      default:
+        return null;
+    }
+  }
 }

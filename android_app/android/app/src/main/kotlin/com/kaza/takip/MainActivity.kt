@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -23,6 +25,25 @@ class MainActivity : FlutterFragmentActivity() {
         const val KEY_PERCENT = "percent"
         const val KEY_ACCENT_HEX = "accent_hex"
         const val KEY_PENDING_DAYS = "pending_complete_days"
+        const val KEY_SECURE_WINDOW = "secure_window_enabled"
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_SECURE_WINDOW, false)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun applySecureFlag(enabled: Boolean) {
+        runOnUiThread {
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -32,6 +53,7 @@ class MainActivity : FlutterFragmentActivity() {
                 val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 when (call.method) {
                     "updateWidget" -> {
+                        val secureEnabled = call.argument<Boolean>("secureWindowEnabled") ?: false
                         val editor = prefs.edit()
                         editor.putString(KEY_TITLE, call.argument<String>("title") ?: "Kaza Takip")
                         editor.putInt(KEY_COMPLETED_DAYS, call.argument<Int>("completedDays") ?: 0)
@@ -43,7 +65,10 @@ class MainActivity : FlutterFragmentActivity() {
                         editor.putInt(KEY_STREAK_DAYS, call.argument<Int>("streakDays") ?: 0)
                         editor.putInt(KEY_PERCENT, call.argument<Int>("percent") ?: 0)
                         editor.putLong(KEY_ACCENT_HEX, (call.argument<Number>("accentHex") ?: 0xFF881337L).toLong())
+                        editor.putBoolean(KEY_SECURE_WINDOW, secureEnabled)
                         editor.apply()
+
+                        applySecureFlag(secureEnabled)
 
                         val manager = AppWidgetManager.getInstance(this)
                         val component = ComponentName(this, KazaWidgetProvider::class.java)
@@ -55,6 +80,12 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                             sendBroadcast(intent)
                         }
+                        result.success(true)
+                    }
+                    "setSecureWindow" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        prefs.edit().putBoolean(KEY_SECURE_WINDOW, enabled).apply()
+                        applySecureFlag(enabled)
                         result.success(true)
                     }
                     "consumePendingCompletions" -> {

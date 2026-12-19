@@ -30,7 +30,22 @@ class QuickBridgeService {
         'streakDays': summary.currentStreakDays,
         'percent': summary.completionPercent.round(),
         'accentHex': accentHex,
+        'secureWindowEnabled':
+            settings.secureScreenEnabled && (settings.pinLockEnabled || settings.biometricEnabled),
       });
+    } on MissingPluginException {
+      return;
+    } catch (_) {
+      return;
+    }
+  }
+
+  /// Dynamically toggles Android `WindowManager.LayoutParams.FLAG_SECURE`
+  /// to prevent recent-apps thumbnail leaks and unauthorized screenshots.
+  Future<void> setSecureWindow(bool enabled) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod('setSecureWindow', {'enabled': enabled});
     } on MissingPluginException {
       return;
     } catch (_) {

@@ -6,6 +6,7 @@ import 'screens/home_screen.dart';
 import 'screens/lock_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/stats_screen.dart';
+import 'services/quick_bridge_service.dart';
 import 'state/kaza_controller.dart';
 import 'theme/app_theme.dart';
 import 'widgets/gift_welcome_sheet.dart';
@@ -25,8 +26,58 @@ Future<void> main() async {
   );
 }
 
-class KazaTakipApp extends StatelessWidget {
+class KazaTakipApp extends StatefulWidget {
   const KazaTakipApp({super.key});
+
+  @override
+  State<KazaTakipApp> createState() => _KazaTakipAppState();
+}
+
+class _KazaTakipAppState extends State<KazaTakipApp> with WidgetsBindingObserver {
+  DateTime? _backgroundedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = context.read<KazaController>();
+    final settings = controller.settings;
+    final hasLock = settings.pinLockEnabled || settings.biometricEnabled;
+
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _backgroundedAt ??= DateTime.now();
+      if (hasLock && settings.secureScreenEnabled) {
+        QuickBridgeService.instance.setSecureWindow(true);
+      }
+      return;
+    }
+
+    if (state == AppLifecycleState.resumed) {
+      final backgroundedAt = _backgroundedAt;
+      _backgroundedAt = null;
+      if (hasLock && backgroundedAt != null) {
+        final elapsed = DateTime.now().difference(backgroundedAt);
+        final timeout = Duration(seconds: settings.autoLockTimeoutSeconds);
+        if (elapsed >= timeout) {
+          controller.lockAppNow();
+        }
+      }
+      final shouldKeepSecure = controller.isLocked ||
+          controller.isDecoyActive ||
+          (hasLock && settings.secureScreenEnabled);
+      QuickBridgeService.instance.setSecureWindow(shouldKeepSecure);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,18 +175,36 @@ class _RootShellState extends State<_RootShell> {
         onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.grid_view_outlined),
-            selectedIcon: Icon(Icons.grid_view),
+            icon: Semantics(
+              label: 'Çizelge sekmesi',
+              child: Icon(Icons.grid_view_outlined),
+            ),
+            selectedIcon: Semantics(
+              label: 'Çizelge sekmesi seçili',
+              child: Icon(Icons.grid_view),
+            ),
             label: 'Çizelge',
           ),
           NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart),
+            icon: Semantics(
+              label: 'İstatistik sekmesi',
+              child: Icon(Icons.bar_chart_outlined),
+            ),
+            selectedIcon: Semantics(
+              label: 'İstatistik sekmesi seçili',
+              child: Icon(Icons.bar_chart),
+            ),
             label: 'İstatistik',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
+            icon: Semantics(
+              label: 'Ayarlar sekmesi',
+              child: Icon(Icons.settings_outlined),
+            ),
+            selectedIcon: Semantics(
+              label: 'Ayarlar sekmesi seçili',
+              child: Icon(Icons.settings),
+            ),
             label: 'Ayarlar',
           ),
         ],
